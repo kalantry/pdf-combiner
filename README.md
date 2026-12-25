@@ -6,23 +6,38 @@ A local web GUI for combining, rearranging, and encrypting PDFs without uploadin
 
 ## Why I built this
 
-Most online PDF mergers require uploading files to a third-party server, which is compromising for documents with personal or sensitive information. Browser-only JS mergers often struggle with filled interactive forms (like XFA radio buttons) or drop Adobe Acrobat comments. This script handles everything locally in Python and gives you a visual grid to organize pages before exporting.
+Most online PDF mergers require uploading files to a third-party server, which is compromising for documents with personal or sensitive information. Browser-only JS mergers often struggle with filled interactive forms or drop Adobe Acrobat comments. This tool handles everything locally in Python and gives you a clean visual workspace to organize pages before exporting.
 
 ## What it does
 
-* **Localhost only:** Runs strictly on `127.0.0.1` with zero external network requests or CDN dependencies.
-* **Page organization:** Drag and drop single pages to reorder them across multiple PDFs, or toggle **Select Pages** (`Shift + Click` supported) to bulk-delete or drag multiple pages at once.
-* **Full-page preview:** Click any thumbnail to open a zoomed preview modal.
+* **Localhost only:** Runs strictly on `127.0.0.1` with zero external network requests, CDNs, or build tools.
+* **Page organization:** Drag and drop single pages or selected groups across multiple PDFs (with edge auto-scrolling), rotate pages, duplicate pages, insert blank US Letter pages, reverse or sort A–Z, and undo/redo (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` / `Ctrl+Y`).
+* **Sources rail & lazy rendering:** Thumbnails load lazily on scroll with a bounded concurrency pool. The inspector rail lists loaded PDFs with status badges (`Form`, `XFA`, `Signed`, `Unlocked`), click-to-highlight/select, and deferred remove/clear with inline Undo.
+* **Encrypted input PDFs:** Unlock password-protected PDFs in place without re-uploading large files on wrong-password retries.
+* **Full-page preview:** Click any thumbnail to open a zoomed preview (`Fit` / `100%` / `200%`) with adjacent-page prefetching, rotation, deletion, and a page metadata strip.
 * **Form and comment handling:**
-  * *Unflattened (default):* Keeps text fields, radio buttons, checkboxes, and Acrobat comments editable. Automatically prefixes internal widget `/T` keys (`p0_`, `p1_`, etc.) via `xref_set_key` so fields from duplicate forms don't overwrite each other.
-  * *Flattened:* Renders each page to an image at `300`, `600`, or `1200 DPI` to lock form selections and annotations permanently in place.
-* **Privacy options:** Strips hidden document metadata (`Author`, `Title`, `Creator`, `Producer`) and supports optional AES-256 password encryption (up to 40 characters) with a custom output filename (default: `combined.pdf`).
+  * *Editable (default):* Keeps text fields, radio buttons, checkboxes, and comments editable with searchable text. Choose **Per page** isolation (safest when duplicating the same form) or **Per file** isolation (keeps multi-page linked fields connected within each copy).
+  * *Vector Flatten (`bake`):* Locks form selections and comments permanently into vector graphics while keeping text searchable.
+  * *Rasterize:* Converts each page to a static image at `150`, `300`, `600`, or `1200 DPI` in **JPEG** or **PNG** (with optional **Grayscale**). Removes selectable text and interactive forms.
+* **Privacy & output options:** Strip document metadata (`Info` + `XMP`), strip embedded files & document-level JavaScript, add top-level source bookmarks, toggle compression, choose a custom output filename (auto-sanitized with `.pdf`), and optionally encrypt with AES-256 (passwords up to **127 UTF-8 bytes**).
+* **Async export & Export Selected Only:** Non-blocking export progress bar with real-time page counts, cooperative **Cancel**, and an option to export only selected pages. Includes **System / Light / Dark** theme support.
+
+## Caveats & Honest Notes
+
+* **Dynamic XFA forms:** PyMuPDF detects XFA forms and warns on export. Dynamic XFA forms may lose interactive behavior when merged and require Adobe Acrobat (or flattening/printing to PDF beforehand).
+* **Digital signatures:** Merging, rotating, or flattening a digitally signed PDF invalidates existing cryptographic signatures. The app flags signed PDFs in the Sources rail and warns during export.
 
 ## Keyboard Shortcuts & Controls
 
-* **Left / Right Arrow:** Navigate between pages in the full-page preview modal.
-* **Esc:** Close the preview modal.
-* **Shift + Click (Select Mode):** Select a range of pages for bulk dragging or deletion.
+* **Left / Right Arrow:** Navigate between pages in the preview modal.
+* **R:** Rotate the current page 90° clockwise in the preview modal.
+* **Delete / Backspace:** Remove the current page (in preview) or selected pages (in Select mode).
+* **Ctrl / Cmd + Z:** Undo.
+* **Ctrl / Cmd + Shift + Z** (or **Ctrl + Y**): Redo.
+* **Shift + Click (Select mode):** Select a range of pages.
+* **Ctrl / Cmd + Click (Select mode):** Toggle individual pages in the selection.
+* **?:** Toggle the keyboard shortcuts overlay.
+* **Esc:** Close open modals, exit Select mode, or close the mobile inspector drawer.
 
 ## Quick Start
 
@@ -35,7 +50,7 @@ winget install -e --id Git.Git
 winget install -e --id Python.Python.3.13
 ```
 
-Clone and launch (creates a local `.venv`, installs `pymupdf`, and opens the browser):
+Clone and launch (creates a local `.venv`, installs `pymupdf` only when needed or when `requirements.txt` changes, and opens the browser):
 
 ```powershell
 git clone https://github.com/kalantry/pdf-combiner
@@ -51,16 +66,21 @@ cd pdf-combiner
 bash run.sh
 ```
 
-### Manual Setup
+### Manual Setup & CLI Flags
 
-If you prefer to manage your own environment (requires Python 3.9+ and `pymupdf>=1.24.0`):
+If you prefer to manage your own environment (requires Python 3.9+ and `pymupdf>=1.24.0,<2`):
 
 ```bash
 pip install -r requirements.txt
 python app.py
 ```
 
-This starts the server at `http://127.0.0.1:8765` and opens it in your default browser. Press `Ctrl + C` in the terminal to stop it.
+Optional CLI flags (also forwarded by `run.bat` and `run.sh`):
+
+* `--port <number>`: Preferred localhost port (default `8765`; automatically increments up to 10 ports before falling back to an ephemeral port).
+* `--no-browser`: Start the server without automatically opening a browser tab.
+
+This starts the server at `http://127.0.0.1:8765`. Press `Ctrl + C` in the terminal to stop it.
 
 ## License
 
