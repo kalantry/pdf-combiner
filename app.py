@@ -527,7 +527,12 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 if __name__ == "__main__":
-    server = HTTPServer(("127.0.0.1", 8765), Handler)
-    print("Running locally at http://127.0.0.1:8765 (Press Ctrl+C to stop)")
-    webbrowser.open("http://127.0.0.1:8765")
+    try:
+        server = HTTPServer(("127.0.0.1", 8765), Handler)
+    except OSError:
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    url = f"http://127.0.0.1:{port}"
+    print(f"Running locally at {url} (Press Ctrl+C to stop)")
+    webbrowser.open(url)
     server.serve_forever()
