@@ -16,26 +16,31 @@ Most online PDF mergers require uploading files to a third-party server, which i
   * *Flattened:* Renders each page to an image at `300`, `600`, or `1200 DPI` to lock form selections and annotations permanently in place.
 * **Privacy options:** Strips hidden document metadata (`Author`, `Title`, `Creator`, `Producer`) and supports optional AES-256 password encryption (up to 40 characters) with a custom output filename.
 
-## Setup
+## Quick Start
 
-Requires Python 3.9+ and `pymupdf`.
+### Windows (PowerShell)
+If you don't have Git or Python installed yet, install both via `winget` (restart PowerShell afterward so `PATH` updates):
+```powershell
+winget install -e --id Git.Git && winget install -e --id Python.Python.3.13
+```
 
-1. Clone the repo:
-   ```bash
-   git clone https://github.com/kalantry/pdf-combiner/
-   cd pdf-combiner
-   ```
+Clone and launch (creates a local `.venv`, installs `pymupdf`, and opens the browser):
+```powershell
+git clone https://github.com && cd pdf-combiner && .\run.bat
+```
 
-2. Install PyMuPDF:
-   ```bash
-   pip install -r requirements.txt
-   ```
+### macOS / Linux
+```bash
+git clone https://github.com && cd pdf-combiner && bash run.sh
+```
 
-3. Start the app:
-   ```bash
-   python app.py
-   ```
-   This starts the server at `http://127.0.0.1:8765` and opens it in your default browser. Press `Ctrl + C` in the terminal to stop it.
+### Manual Setup
+If you prefer to manage your own environment (requires Python 3.9+):
+```bash
+pip install -r requirements.txt
+python app.py
+```
+This starts the server at `http://127.0.0.1:8765` and opens it in your default browser. Press `Ctrl + C` in the terminal to stop it.
 
 ## License
 
