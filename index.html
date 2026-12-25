@@ -6,304 +6,1210 @@
   <meta name="csrf-token" content="__CSRF_TOKEN__">
   <title>pdf-combiner</title>
   <style nonce="__CSP_NONCE__">
-    :root {
-      --bg: #0f172a;
-      --surface: #1e293b;
-      --surface-hover: #253449;
-      --surface-selected: #172e4d;
-      --border: #334155;
-      --border-strong: #475569;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --subtle: #64748b;
-      --accent: #38bdf8;
-      --primary: #2563eb;
-      --primary-hover: #1d4ed8;
+    /* === Theme System (Light / Dark / System) === */
+    :root,
+    [data-theme="light"] {
+      color-scheme: light;
+      --bg: #f4f5f7;
+      --panel: #ffffff;
+      --surface: #f8f9fb;
+      --surface-hover: #eef0f4;
+      --surface-active: #e5e8ee;
+      --border: #e2e5ea;
+      --border-strong: #cbd2dc;
+      --text: #111827;
+      --text-secondary: #374151;
+      --muted: #64748b;
+      --subtle: #94a3b8;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --accent-text: #ffffff;
       --danger: #dc2626;
       --danger-hover: #b91c1c;
-      --warn: #fbbf24;
-      --ok-bg: #065f46;
-      --ok-text: #6ee7b7;
+      --danger-soft: rgba(220, 38, 38, 0.10);
+      --warn: #b45309;
+      --warn-bg: #fffbeb;
+      --warn-border: #fde68a;
+      --thumb-bg: #eef0f4;
+      --thumb-border: #d8dde6;
+      --thumb-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 4px 10px rgba(15, 23, 42, 0.05);
+      --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --card-shadow-hover: 0 4px 12px rgba(15, 23, 42, 0.08);
+      --overlay-bg: rgba(244, 245, 247, 0.82);
+      --modal-backdrop: rgba(15, 23, 42, 0.56);
+      --pill-bg: rgba(255, 255, 255, 0.94);
+      --pill-border: rgba(15, 23, 42, 0.12);
+      --shimmer-a: #e8ebf0;
+      --shimmer-b: #f3f5f8;
+      --topbar-bg: rgba(255, 255, 255, 0.90);
+      --toast-bg: #111827;
+      --toast-text: #f9fafb;
+      --toast-border: #1f2937;
+      --card-min-width: 168px;
+      --topbar-h: 54px;
+      --inspector-w: 296px;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     }
 
-    * { box-sizing: border-box; }
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0f1115;
+      --panel: #161920;
+      --surface: #1b1f28;
+      --surface-hover: #222733;
+      --surface-active: #2a303f;
+      --border: #262b36;
+      --border-strong: #353c4b;
+      --text: #eceff4;
+      --text-secondary: #cbd5e1;
+      --muted: #94a3b8;
+      --subtle: #64748b;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --accent-text: #ffffff;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --danger-soft: rgba(239, 68, 68, 0.15);
+      --warn: #fbbf24;
+      --warn-bg: rgba(245, 158, 11, 0.10);
+      --warn-border: rgba(245, 158, 11, 0.28);
+      --thumb-bg: #12151b;
+      --thumb-border: #2d3442;
+      --thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.28);
+      --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --card-shadow-hover: 0 6px 16px rgba(0, 0, 0, 0.38);
+      --overlay-bg: rgba(15, 17, 21, 0.80);
+      --modal-backdrop: rgba(0, 0, 0, 0.72);
+      --pill-bg: rgba(22, 25, 32, 0.94);
+      --pill-border: rgba(255, 255, 255, 0.12);
+      --shimmer-a: #1d212b;
+      --shimmer-b: #262c39;
+      --topbar-bg: rgba(22, 25, 32, 0.90);
+      --toast-bg: #222733;
+      --toast-text: #eceff4;
+      --toast-border: #353c4b;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --bg: #0f1115;
+        --panel: #161920;
+        --surface: #1b1f28;
+        --surface-hover: #222733;
+        --surface-active: #2a303f;
+        --border: #262b36;
+        --border-strong: #353c4b;
+        --text: #eceff4;
+        --text-secondary: #cbd5e1;
+        --muted: #94a3b8;
+        --subtle: #64748b;
+        --accent: #3b82f6;
+        --accent-hover: #2563eb;
+        --accent-soft: rgba(59, 130, 246, 0.16);
+        --accent-text: #ffffff;
+        --danger: #ef4444;
+        --danger-hover: #dc2626;
+        --danger-soft: rgba(239, 68, 68, 0.15);
+        --warn: #fbbf24;
+        --warn-bg: rgba(245, 158, 11, 0.10);
+        --warn-border: rgba(245, 158, 11, 0.28);
+        --thumb-bg: #12151b;
+        --thumb-border: #2d3442;
+        --thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.28);
+        --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+        --card-shadow-hover: 0 6px 16px rgba(0, 0, 0, 0.38);
+        --overlay-bg: rgba(15, 17, 21, 0.80);
+        --modal-backdrop: rgba(0, 0, 0, 0.72);
+        --pill-bg: rgba(22, 25, 32, 0.94);
+        --pill-border: rgba(255, 255, 255, 0.12);
+        --shimmer-a: #1d212b;
+        --shimmer-b: #262c39;
+        --topbar-bg: rgba(22, 25, 32, 0.90);
+        --toast-bg: #222733;
+        --toast-text: #eceff4;
+        --toast-border: #353c4b;
+      }
+    }
+
+    /* === Reset & Base === */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
 
     body {
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-family: var(--font-sans);
       background: var(--bg);
       color: var(--text);
-      margin: 0;
-      padding: 24px;
+      font-size: 13px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
     }
 
     body.modal-open { overflow: hidden; }
 
-    .container { max-width: 1120px; margin: 0 auto; }
-
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-bottom: 20px;
-      padding-bottom: 16px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    h1 { font-size: 1.35rem; margin: 0; letter-spacing: -0.01em; }
-
-    .badge {
-      background: var(--ok-bg);
-      color: var(--ok-text);
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 600;
-    }
-
-    .dropzone {
-      border: 2px dashed var(--border-strong);
-      border-radius: 12px;
-      padding: 24px;
-      text-align: center;
-      background: var(--surface);
-      cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
-    }
-
-    .dropzone:hover, .dropzone.dragover {
-      border-color: var(--accent);
-      background: #1e3a5f;
-    }
-
-    .dropzone p { margin: 6px 0; }
-    .dropzone .drop-sub { font-size: 0.84rem; color: var(--muted); }
-
-    .panel {
-      display: flex;
-      gap: 12px 16px;
-      align-items: center;
-      flex-wrap: wrap;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 16px;
-      margin: 14px 0;
-    }
-
-    .panel.compact {
-      padding: 10px 14px;
-      border-radius: 8px;
-      gap: 8px 10px;
-    }
-
     .hidden { display: none !important; }
-
-    button {
-      background: var(--primary);
-      color: #fff;
-      border: none;
-      padding: 8px 14px;
-      border-radius: 8px;
-      font-weight: 600;
-      cursor: pointer;
-      font-size: 0.86rem;
-      transition: background 0.12s, opacity 0.12s;
-    }
-
-    button:hover { background: var(--primary-hover); }
-    button.secondary { background: var(--border); }
-    button.secondary:hover { background: var(--border-strong); }
-    button.danger { background: var(--danger); }
-    button.danger:hover { background: var(--danger-hover); }
-    button.active-mode { background: #0284c7; box-shadow: 0 0 0 2px var(--accent); }
-    button.active-mode:hover { background: #0369a1; }
-    button.sm { padding: 6px 11px; font-size: 0.81rem; border-radius: 7px; }
-
-    button:disabled,
-    button.secondary:disabled,
-    button.danger:disabled,
-    button.active-mode:disabled,
-    button:disabled:hover,
-    button.secondary:disabled:hover,
-    button.danger:disabled:hover,
-    button.active-mode:disabled:hover {
-      background: #475569;
-      opacity: 0.58;
-      cursor: not-allowed;
-      box-shadow: none;
-    }
-
-    label {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      font-size: 0.88rem;
-      cursor: pointer;
-    }
-
-    select, input[type="text"], input[type="password"] {
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border-strong);
-      padding: 7px 10px;
-      border-radius: 6px;
-      font-size: 0.84rem;
-    }
-
-    select:focus, input[type="text"]:focus, input[type="password"]:focus {
-      outline: none;
-      border-color: var(--accent);
-    }
-
-    select:disabled, input:disabled { opacity: 0.5; cursor: not-allowed; }
-
-    .filename-input { width: 185px; }
-    .password-input { width: 170px; }
-    .spacer-right { margin-left: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-
-    .status { font-size: 0.86rem; color: var(--accent); }
-    .status.error { color: #f87171; }
-    .status.warn { color: var(--warn); }
-
-    .hint-text { font-size: 0.8rem; color: var(--muted); }
-    .dpi-warn { font-size: 0.78rem; color: var(--warn); }
-
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
-      gap: 16px;
-      margin-top: 14px;
-    }
-
-    .card {
-      background: var(--surface);
-      border: 2px solid var(--border);
-      border-top-width: 4px;
-      border-radius: 9px;
-      padding: 10px;
-      text-align: center;
-      cursor: grab;
-      position: relative;
-      user-select: none;
-      transition: border-color 0.12s, background 0.12s, opacity 0.12s;
-    }
-
-    .card:hover { background: var(--surface-hover); }
-    .card.selected {
-      border-color: var(--accent);
-      background: var(--surface-selected);
-      box-shadow: 0 0 0 1px var(--accent);
-    }
-    .card.dragging { opacity: 0.35; border-style: dashed; border-color: var(--accent); }
-    .card.drop-before { box-shadow: -4px 0 0 0 var(--accent); }
-    .card.drop-after { box-shadow: 4px 0 0 0 var(--accent); }
-
-    /* Subtle top border palette to distinguish interleaved source PDFs */
-    .file-c0 { border-top-color: #38bdf8; }
-    .file-c1 { border-top-color: #a78bfa; }
-    .file-c2 { border-top-color: #34d399; }
-    .file-c3 { border-top-color: #fbbf24; }
-    .file-c4 { border-top-color: #fb7185; }
-    .file-c5 { border-top-color: #2dd4bf; }
-    .file-c6 { border-top-color: #f97316; }
-    .file-c7 { border-top-color: #818cf8; }
-
-    .card-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 6px;
-      min-height: 22px;
-    }
-
-    .sel-badge {
-      background: #0284c7;
-      color: #fff;
-      border-radius: 5px;
-      padding: 2px 6px;
-      font-size: 0.7rem;
-      font-weight: 700;
-      visibility: hidden;
-    }
-
-    .card.selected .sel-badge { visibility: visible; }
-
-    .card-actions { display: flex; gap: 4px; }
-
-    .icon-btn {
-      background: var(--border);
-      color: var(--text);
-      border: none;
-      border-radius: 5px;
-      width: 22px;
-      height: 22px;
-      font-size: 12px;
-      line-height: 1;
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
       padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* === Buttons & Controls === */
+    button {
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      line-height: 1;
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      gap: 6px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      padding: 7px 11px;
+      cursor: pointer;
+      color: var(--text);
+      background: transparent;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease;
+      white-space: nowrap;
+    }
+
+    button:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    button svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-text);
+      font-weight: 600;
+      border-color: var(--accent);
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-secondary {
+      background: var(--panel);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--surface-hover);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--text-secondary);
+    }
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .btn-ghost.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: transparent;
+    }
+
+    .btn-danger {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+    }
+    .btn-danger:hover:not(:disabled) {
+      background: var(--danger-hover);
+      border-color: var(--danger-hover);
+    }
+
+    .btn-danger-ghost {
+      color: var(--danger);
+      background: transparent;
+    }
+    .btn-danger-ghost:hover:not(:disabled) {
+      background: var(--danger-soft);
+    }
+
+    .btn-icon {
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border-radius: var(--radius-sm);
+    }
+
+    .btn-sm {
+      padding: 5px 9px;
+      font-size: 12px;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    select {
+      font-family: inherit;
+      font-size: 12.5px;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 6px 9px;
+      width: 100%;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+
+    input[type="text"]:hover:not(:disabled),
+    input[type="password"]:hover:not(:disabled),
+    select:hover:not(:disabled) {
+      border-color: var(--muted);
+    }
+
+    input[type="text"]:focus,
+    input[type="password"]:focus,
+    select:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+
+    input:disabled,
+    select:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    input[type="checkbox"] {
+      accent-color: var(--accent);
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    input[type="range"] {
+      accent-color: var(--accent);
       cursor: pointer;
     }
 
-    .icon-btn:hover { background: var(--border-strong); }
-    .icon-btn.del { background: #b91c1c; }
-    .icon-btn.del:hover { background: #ef4444; }
+    /* === Sticky Top Bar === */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: var(--topbar-h);
+      background: var(--topbar-bg);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 14px;
+      flex-shrink: 0;
+    }
 
+    .topbar-left,
+    .topbar-center,
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 13.5px;
+      letter-spacing: -0.015em;
+      color: var(--text);
+      margin-right: 6px;
+      white-space: nowrap;
+    }
+
+    .brand-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--accent);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-icon svg { width: 13px; height: 13px; }
+
+    .divider-v {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      margin: 0 4px;
+      flex-shrink: 0;
+    }
+
+    .counts-pill {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11.5px;
+      color: var(--muted);
+      padding: 0 6px;
+      white-space: nowrap;
+    }
+
+    .select-context {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(59, 130, 246, 0.25);
+      border-radius: var(--radius-md);
+      padding: 2px 6px;
+    }
+
+    .select-count {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--accent);
+      padding: 0 4px;
+    }
+
+    .size-slider-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--subtle);
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 0 4px;
+    }
+
+    .size-slider-wrap input[type="range"] {
+      width: 72px;
+      height: 4px;
+    }
+
+    .theme-btn {
+      font-size: 11.5px;
+      padding: 5px 8px;
+      height: 30px;
+      border-color: var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+    }
+    .theme-btn:hover:not(:disabled) {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .mobile-inspector-btn { display: none; }
+
+    /* === Disconnected Banner === */
+    .disconnected-banner {
+      background: var(--warn-bg);
+      border-bottom: 1px solid var(--warn-border);
+      color: var(--warn);
+      padding: 8px 16px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      z-index: 35;
+    }
+
+    .disconnected-banner svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+    /* === Main App Shell === */
+    .app-shell {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) var(--inspector-w);
+      min-height: calc(100vh - var(--topbar-h));
+      position: relative;
+    }
+
+    .app-shell.inspector-collapsed {
+      grid-template-columns: minmax(0, 1fr) 0px;
+    }
+
+    .app-shell.inspector-collapsed .inspector {
+      opacity: 0;
+      pointer-events: none;
+      border-left-color: transparent;
+      overflow: hidden;
+    }
+
+    /* === Workspace Area === */
+    .workspace {
+      padding: 20px;
+      overflow-y: auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .empty-state {
+      flex: 1;
+      min-height: 420px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .empty-dropzone {
+      width: min(520px, 100%);
+      border: 1.5px dashed var(--border-strong);
+      border-radius: var(--radius-lg);
+      background: var(--panel);
+      padding: 52px 32px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .empty-dropzone:hover,
+    .empty-dropzone.dragover {
+      border-color: var(--accent);
+      background: var(--surface);
+      box-shadow: 0 0 0 4px var(--accent-soft);
+    }
+
+    .empty-icon {
+      width: 44px;
+      height: 44px;
+      margin: 0 auto 14px auto;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .empty-icon svg { width: 22px; height: 22px; }
+
+    .empty-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      margin: 0 0 6px 0;
+      letter-spacing: -0.01em;
+    }
+
+    .empty-caption {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin: 0;
+      font-family: var(--font-mono);
+    }
+
+    /* === Page Grid === */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(var(--card-min-width), 1fr));
+      gap: 16px;
+      align-content: start;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px;
+      cursor: grab;
+      position: relative;
+      user-select: none;
+      box-shadow: var(--card-shadow);
+      transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease, opacity 0.12s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .card:hover {
+      border-color: var(--border-strong);
+      box-shadow: var(--card-shadow-hover);
+    }
+
+    /* Zero layout-shift selection using box-shadow ring */
+    .card.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent), var(--card-shadow);
+      background: var(--panel);
+    }
+
+    .card.source-highlight {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent-soft), var(--card-shadow-hover);
+    }
+
+    .card.dragging {
+      opacity: 0.35;
+      border-style: dashed;
+      border-color: var(--accent);
+    }
+
+    .card.drop-before::before,
+    .card.drop-after::after {
+      content: "";
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      width: 3px;
+      border-radius: 999px;
+      background: var(--accent);
+      pointer-events: none;
+    }
+    .card.drop-before::before { left: -9px; }
+    .card.drop-after::after { right: -9px; }
+
+    /* Subtle source color dot palette (replaces loud 4px top stripes) */
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      display: inline-block;
+    }
+    .dot-c0 { background: #3b82f6; }
+    .dot-c1 { background: #8b5cf6; }
+    .dot-c2 { background: #10b981; }
+    .dot-c3 { background: #f59e0b; }
+    .dot-c4 { background: #f43f5e; }
+    .dot-c5 { background: #14b8a6; }
+    .dot-c6 { background: #f97316; }
+    .dot-c7 { background: #6366f1; }
+    .dot-blank { background: var(--subtle); }
+
+    /* Top-left selection check badge (always positioned, never shifts layout) */
+    .card-check {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      background: var(--pill-bg);
+      border: 1px solid var(--border-strong);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 4;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+    }
+    .card-check svg { width: 12px; height: 12px; }
+
+    .select-mode .card:hover .card-check,
+    .card.selected .card-check {
+      opacity: 1;
+    }
+
+    .card.selected .card-check {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    /* Hover/focus-revealed overlay pill (top-right) */
+    .card-overlay-pill {
+      position: absolute;
+      top: 13px;
+      right: 13px;
+      z-index: 5;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 7px;
+      background: var(--pill-bg);
+      border: 1px solid var(--pill-border);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+      opacity: 0;
+      transform: translateY(-2px);
+      pointer-events: none;
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+
+    .card:hover .card-overlay-pill,
+    .card:focus-within .card-overlay-pill {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .pill-btn {
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 5px;
+      color: var(--text-secondary);
+      background: transparent;
+    }
+    .pill-btn svg { width: 13px; height: 13px; }
+    .pill-btn:hover { background: var(--surface-hover); color: var(--text); }
+    .pill-btn.del:hover { background: var(--danger-soft); color: var(--danger); }
+
+    /* Aspect-safe thumbnail container with skeleton shimmer */
     .thumb-wrap {
       width: 100%;
-      aspect-ratio: 1 / 1.15;
-      background: #0b1220;
+      aspect-ratio: 1 / 1.12;
+      background: var(--thumb-bg);
+      border: 1px solid var(--thumb-border);
       border-radius: 5px;
       display: flex;
       align-items: center;
       justify-content: center;
       overflow: hidden;
-      padding: 6px;
-      margin-bottom: 8px;
+      padding: 8px;
       cursor: zoom-in;
+      position: relative;
     }
 
     .select-mode .thumb-wrap { cursor: pointer; }
+
+    .thumb-wrap.is-loading::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        100deg,
+        var(--shimmer-a) 25%,
+        var(--shimmer-b) 50%,
+        var(--shimmer-a) 75%
+      );
+      background-size: 200% 100%;
+      animation: shimmer 1.25s infinite linear;
+    }
+
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
 
     .thumb-wrap img {
       max-width: 100%;
       max-height: 100%;
       width: auto;
       height: auto;
-      background: #fff;
-      border-radius: 2px;
       display: block;
-      transition: transform 0.14s ease;
+      background: #fff;
+      border: 1px solid var(--thumb-border);
+      border-radius: 2px;
+      box-shadow: var(--thumb-shadow);
+      transition: transform 0.14s ease, opacity 0.14s ease;
     }
 
-    .rot-90 { transform: rotate(90deg) scale(0.84); }
-    .rot-180 { transform: rotate(180deg); }
-    .rot-270 { transform: rotate(270deg) scale(0.84); }
+    .blank-page-art {
+      width: 74%;
+      height: 92%;
+      background: #fff;
+      border: 1px solid var(--thumb-border);
+      border-radius: 2px;
+      box-shadow: var(--thumb-shadow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #94a3b8;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+    }
 
-    .card-info {
-      font-size: 0.74rem;
+    /* Dynamic bounding-box friendly rotation fallback (updated inline for exact fit) */
+    .rot-0 { transform: rotate(0deg); }
+    .rot-90 { transform: rotate(90deg) scale(var(--rot-scale, 0.78)); }
+    .rot-180 { transform: rotate(180deg); }
+    .rot-270 { transform: rotate(270deg) scale(var(--rot-scale, 0.78)); }
+
+    /* Quiet card footer */
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+      padding: 0 2px;
+    }
+
+    .card-meta-left {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .card-num {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text);
+      flex-shrink: 0;
+    }
+
+    .card-src {
+      font-size: 11px;
       color: var(--muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      min-width: 0;
     }
 
-    footer {
-      margin-top: 38px;
-      padding-top: 16px;
-      border-top: 1px solid var(--border);
-      text-align: center;
-      font-size: 0.8rem;
+    .card-badges {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+
+    .mini-glyph {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 600;
+      line-height: 1;
+      padding: 2px 4px;
+      border-radius: 3px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+
+    /* === Collapsible Right Inspector Rail === */
+    .inspector {
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      height: calc(100vh - var(--topbar-h));
+      position: sticky;
+      top: var(--topbar-h);
+      z-index: 30;
+      transition: transform 0.2s ease, opacity 0.16s ease;
+    }
+
+    .inspector-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 14px 18px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .inspector-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .section-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .inspector-divider {
+      height: 1px;
+      background: var(--border);
+      margin: 0 -14px;
+    }
+
+    /* Sources List */
+    .sources-empty {
+      font-size: 12px;
       color: var(--subtle);
+      padding: 8px 0;
     }
 
+    .sources-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .source-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 7px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease;
+      min-width: 0;
+    }
+
+    .source-row:hover {
+      background: var(--surface-hover);
+    }
+
+    .source-row.active {
+      background: var(--accent-soft);
+      border-color: rgba(59, 130, 246, 0.25);
+    }
+
+    .source-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .source-name-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .source-name {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .source-pages {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .source-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px;
+    }
+
+    .src-tag {
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .src-tag.warn {
+      color: var(--warn);
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+    }
+
+    .source-remove {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border-radius: 4px;
+      color: var(--subtle);
+      flex-shrink: 0;
+    }
+    .source-remove:hover {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    /* Quick Arrange Row */
+    .quick-arrange {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+
+    .quick-arrange button {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 11px;
+      padding: 6px 4px;
+    }
+    .quick-arrange button:hover:not(:disabled) {
+      background: var(--surface-hover);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    /* Form Fields inside Inspector */
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field-label {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .field-hint {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+
+    .field-hint.warn {
+      color: var(--warn);
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      padding: 6px 8px;
+      border-radius: var(--radius-sm);
+    }
+
+    /* Mode Segmented Control */
+    .segmented {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .segmented button {
+      padding: 6px 4px;
+      font-size: 11px;
+      font-weight: 500;
+      border-radius: 6px;
+      color: var(--muted);
+      background: transparent;
+      border: none;
+    }
+
+    .segmented button:hover:not(.active) {
+      color: var(--text);
+    }
+
+    .segmented button.active {
+      background: var(--panel);
+      color: var(--text);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+      border: 1px solid var(--border);
+    }
+
+    .check-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    .raster-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .pw-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding-left: 22px;
+    }
+
+    .pw-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .pw-input-wrap input {
+      padding-right: 34px;
+    }
+
+    .pw-eye-btn {
+      position: absolute;
+      right: 3px;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      color: var(--muted);
+    }
+    .pw-eye-btn:hover:not(:disabled) {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .byte-counter {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 10.5px;
+      color: var(--muted);
+      text-align: right;
+    }
+    .byte-counter.over {
+      color: var(--danger);
+      font-weight: 600;
+    }
+
+    /* Pinned Rail Footer */
+    .inspector-footer {
+      border-top: 1px solid var(--border);
+      padding: 12px 14px;
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+
+    .export-btn {
+      width: 100%;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: var(--radius-md);
+    }
+
+    .export-sub-btn {
+      width: 100%;
+      padding: 8px 12px;
+      font-size: 12px;
+      border-radius: var(--radius-md);
+    }
+
+    .post-export-line {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      min-height: 15px;
+    }
+
+    /* Mobile Inspector Backdrop */
+    .inspector-backdrop {
+      position: fixed;
+      inset: 0;
+      top: var(--topbar-h);
+      background: rgba(0, 0, 0, 0.35);
+      z-index: 25;
+    }
+
+    /* === Full-Window Drag Overlay === */
+    .drag-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: var(--overlay-bg);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      pointer-events: none;
+    }
+
+    .drag-overlay-card {
+      border: 2px dashed var(--accent);
+      background: var(--panel);
+      border-radius: 16px;
+      padding: 44px 56px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.16);
+    }
+
+    .drag-overlay-card p {
+      margin: 10px 0 0 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .drag-overlay-card span {
+      display: block;
+      margin-top: 4px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    /* === Modals === */
     .modal {
       position: fixed;
       inset: 0;
-      background: rgba(2, 6, 23, 0.9);
+      background: var(--modal-backdrop);
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -312,276 +1218,866 @@
       padding: 20px;
     }
 
-    .modal-header {
+    .preview-shell {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      max-width: 94vw;
+      max-height: 92vh;
+      width: 100%;
+      gap: 10px;
+    }
+
+    .preview-toolbar {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 6px;
       flex-wrap: wrap;
       justify-content: center;
-      background: var(--surface);
-      padding: 10px 16px;
-      border-radius: 10px;
-      margin-bottom: 12px;
+      background: var(--panel);
       border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
     }
 
-    .modal-title { font-size: 0.88rem; font-weight: 600; }
-
-    .modal-body {
+    .preview-body {
       max-width: 92vw;
-      max-height: 82vh;
+      max-height: calc(88vh - 108px);
       overflow: auto;
-      background: var(--surface);
-      padding: 12px;
+      background: var(--panel);
+      padding: 14px;
       border-radius: 10px;
       border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.26);
     }
 
-    .modal-body img {
+    .preview-body img {
       display: block;
       background: #fff;
-      border-radius: 4px;
+      border: 1px solid var(--thumb-border);
+      border-radius: 3px;
       max-width: 100%;
-      max-height: calc(82vh - 28px);
+      max-height: calc(88vh - 140px);
       width: auto;
       height: auto;
+      transform-origin: center center;
     }
 
-    .modal-body img.zoom-full {
+    .preview-body img.zoom-100 {
       max-width: none;
       max-height: none;
     }
 
-    .dialog-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px 22px;
-      width: min(400px, 92vw);
+    .preview-body img.zoom-200 {
+      max-width: none;
+      max-height: none;
+      transform: scale(2);
+      transform-origin: top left;
     }
 
-    .dialog-card h2 { font-size: 1.05rem; margin: 0 0 8px 0; }
-    .dialog-card p { font-size: 0.86rem; color: var(--muted); margin: 0 0 14px 0; }
-    .dialog-card input { width: 100%; margin-bottom: 14px; }
-    .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
+    .preview-meta-strip {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11.5px;
+      color: var(--muted);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 14px;
+      text-align: center;
+    }
+
+    .dialog-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px 22px;
+      width: min(420px, 92vw);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+    }
+
+    .dialog-card h2 {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0 0 6px 0;
+      letter-spacing: -0.01em;
+    }
+
+    .dialog-card p {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin: 0 0 12px 0;
+      line-height: 1.45;
+    }
+
+    .dialog-error {
+      font-size: 12px;
+      color: var(--danger);
+      margin: -6px 0 10px 0;
+    }
+
+    .dialog-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      margin-top: 14px;
+    }
+
+    /* Export Progress Bar / Modal */
+    .progress-bar-track {
+      width: 100%;
+      height: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 10px 0 6px 0;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      border-radius: 999px;
+      transition: width 0.16s ease;
+    }
+
+    .progress-meta {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .warnings-banner {
+      margin-top: 12px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--warn);
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .warnings-banner ul {
+      margin: 0;
+      padding-left: 16px;
+      flex: 1;
+    }
+
+    /* Shortcuts Table */
+    .shortcuts-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .shortcut-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      padding: 3px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .shortcut-row:last-child { border-bottom: none; }
+
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+    }
+
+    /* === Non-blocking Toasts === */
+    .toast-container {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 120;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toast {
+      pointer-events: auto;
+      background: var(--toast-bg);
+      color: var(--toast-text);
+      border: 1px solid var(--toast-border);
+      border-radius: 9px;
+      padding: 9px 14px;
+      font-size: 12.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+      max-width: min(520px, 92vw);
+    }
+
+    .toast.error { border-color: var(--danger); }
+    .toast.warn { border-color: var(--warn); }
+
+    .toast-action {
+      color: #60a5fa;
+      font-weight: 600;
+      padding: 3px 6px;
+      font-size: 12px;
+      border-radius: 4px;
+    }
+    .toast-action:hover { background: rgba(255, 255, 255, 0.10); }
+
+    /* === Responsive Slide-Over Inspector (<960px) === */
+    @media (max-width: 960px) {
+      .app-shell,
+      .app-shell.inspector-collapsed {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .inspector {
+        position: fixed;
+        top: var(--topbar-h);
+        right: 0;
+        width: min(var(--inspector-w), 88vw);
+        height: calc(100vh - var(--topbar-h));
+        box-shadow: -12px 0 36px rgba(0, 0, 0, 0.26);
+        transform: translateX(100%);
+        opacity: 1;
+        pointer-events: none;
+      }
+
+      .inspector.drawer-open {
+        transform: translateX(0);
+        pointer-events: auto;
+      }
+
+      .mobile-inspector-btn { display: inline-flex; }
+      .size-slider-wrap { display: none; }
+    }
+
+    @media (max-width: 640px) {
+      .topbar { padding: 0 10px; gap: 6px; }
+      .brand-text { display: none; }
+      .counts-pill { display: none; }
+      .workspace { padding: 12px; }
+      .grid { gap: 10px; }
+    }
+
+    /* === Reduced Motion === */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header>
-      <h1>pdf-combiner</h1>
-      <span class="badge">100% Localhost • Zero External Requests</span>
-    </header>
+  <!-- Compact Sticky Top Bar -->
+  <header class="topbar" role="banner">
+    <div class="topbar-left">
+      <div class="brand" aria-label="pdf-combiner">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 2.5h5.5L12.5 5.5v8a1 1 0 0 1-1 1h-7.5a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/>
+            <path d="M9 2.5v3.5h3.5"/>
+          </svg>
+        </span>
+        <span class="brand-text">pdf-combiner</span>
+      </div>
 
-    <div class="dropzone" id="dropzone" role="button" tabindex="0">
-      <p><strong>Click to select PDFs</strong> or drag and drop multiple files here</p>
-      <p class="drop-sub">Click a thumbnail to preview • Drag to reorder • Toggle Select Pages for bulk actions</p>
+      <button id="addPdfsBtn" type="button" class="btn-secondary btn-sm">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M8 3.2v9.6M3.2 8h9.6"/>
+        </svg>
+        Add PDFs
+      </button>
       <input type="file" id="fileInput" accept=".pdf,application/pdf" multiple hidden>
-    </div>
 
-    <div class="panel">
-      <label>
-        Form &amp; comment mode:
-        <select id="formMode">
-          <option value="editable" selected>Editable (keep forms &amp; comments)</option>
-          <option value="bake">Vector Flatten (lock forms, keep text searchable)</option>
-          <option value="raster">Rasterize (burn pages to static images)</option>
-        </select>
-      </label>
+      <span class="divider-v" aria-hidden="true"></span>
 
-      <label id="fieldScopeWrap">
-        Field isolation:
-        <select id="fieldScope">
-          <option value="page" selected>Per page (safest for duplicate forms)</option>
-          <option value="file">Per file (keeps multi-page linked fields)</option>
-        </select>
-      </label>
+      <span id="statusCounts" class="counts-pill" aria-live="polite">0 files · 0 pages</span>
 
-      <label id="dpiWrap" class="hidden">
-        DPI:
-        <select id="dpiSelect">
-          <option value="150">150 DPI (Compact)</option>
-          <option value="300" selected>300 DPI (Recommended)</option>
-          <option value="600">600 DPI (High / Slow)</option>
-          <option value="1200">1200 DPI (Ultra / Very Large)</option>
-        </select>
-      </label>
-
-      <span id="dpiWarn" class="dpi-warn hidden">High DPI can produce very large files and take longer.</span>
-
-      <label class="spacer-right">
-        <input type="checkbox" id="stripMeta" checked>
-        Strip metadata (Info + XMP)
-      </label>
-    </div>
-
-    <div class="panel">
-      <label>
-        Filename:
-        <input type="text" id="fileNameInput" class="filename-input" value="combined.pdf" placeholder="combined.pdf">
-      </label>
-
-      <label>
-        <input type="checkbox" id="encryptCheck">
-        Encrypt (AES-256)
-      </label>
-      <input type="password" id="passwordInput" class="password-input" maxlength="127" placeholder="Password (up to 127 bytes)" disabled>
-      <button id="togglePwBtn" type="button" class="secondary sm" disabled>Show</button>
-
-      <div class="spacer-right">
-        <span id="status" class="status" aria-live="polite"></span>
-        <button id="undoBtn" type="button" class="secondary sm" disabled title="Undo (Ctrl+Z)">Undo</button>
-        <button id="clearBtn" type="button" class="secondary sm" disabled>Clear All</button>
-        <button id="mergeBtn" type="button" disabled>Export PDF</button>
+      <div id="selectContextBar" class="select-context hidden" role="group" aria-label="Selection actions">
+        <span id="selectCountLabel" class="select-count">0 selected</span>
+        <button id="selectAllBtn" type="button" class="btn-ghost btn-sm">All</button>
+        <button id="deselectAllBtn" type="button" class="btn-ghost btn-sm">None</button>
+        <button id="rotateSelectedBtn" type="button" class="btn-ghost btn-icon" title="Rotate selected 90° CW" aria-label="Rotate selected pages 90 degrees" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 8a5 5 0 1 1-1.4-3.5L13 6"/>
+            <path d="M13 2.5V6H9.5"/>
+          </svg>
+        </button>
+        <button id="duplicateSelectedBtn" type="button" class="btn-ghost btn-icon" title="Duplicate selected" aria-label="Duplicate selected pages" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"/>
+            <path d="M10.5 5.5V3.8a1 1 0 0 0-1-1H3.8a1 1 0 0 0-1 1v5.7a1 1 0 0 0 1 1h1.7"/>
+          </svg>
+        </button>
+        <button id="deleteSelectedBtn" type="button" class="btn-danger-ghost btn-icon" title="Delete selected" aria-label="Delete selected pages" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 4.5h10M6.2 4.5V3.2h3.6v1.3M5 4.5l.5 8h5l.5-8"/>
+          </svg>
+        </button>
       </div>
     </div>
 
-    <div class="panel compact hidden" id="bulkBar">
-      <button id="selectModeBtn" type="button" class="secondary sm">Select Pages: OFF</button>
-      <button id="selectAllBtn" type="button" class="secondary sm hidden">Select All</button>
-      <button id="deselectAllBtn" type="button" class="secondary sm hidden">Clear Selection</button>
-      <button id="rotateSelectedBtn" type="button" class="secondary sm hidden" disabled>Rotate 90°</button>
-      <button id="duplicateSelectedBtn" type="button" class="secondary sm hidden" disabled>Duplicate</button>
-      <button id="deleteSelectedBtn" type="button" class="danger sm hidden" disabled>Delete Selected (0)</button>
-      <span id="bulkHint" class="hint-text spacer-right">Click any page to preview</span>
+    <div class="topbar-right">
+      <div class="size-slider-wrap" title="Thumbnail size">
+        <span>S</span>
+        <input id="thumbSizeSlider" type="range" min="128" max="260" value="168" aria-label="Thumbnail size">
+        <span>L</span>
+      </div>
+
+      <button id="selectModeBtn" type="button" class="btn-ghost btn-sm" aria-pressed="false">Select</button>
+
+      <button id="undoBtn" type="button" class="btn-ghost btn-icon" disabled title="Undo (Ctrl+Z)" aria-label="Undo">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3.5 6.5h6.2a3.3 3.3 0 0 1 0 6.6H7.2"/>
+          <path d="M6 4L3.2 6.5 6 9"/>
+        </svg>
+      </button>
+
+      <button id="redoBtn" type="button" class="btn-ghost btn-icon" disabled title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12.5 6.5H6.3a3.3 3.3 0 0 0 0 6.6h2.5"/>
+          <path d="M10 4l2.8 2.5L10 9"/>
+        </svg>
+      </button>
+
+      <button id="shortcutsBtn" type="button" class="btn-ghost btn-icon" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="8" cy="8" r="6"/>
+          <path d="M6.4 6.2a1.7 1.7 0 0 1 3.3.6c0 1.2-1.7 1.5-1.7 2.6"/>
+          <circle cx="8" cy="11.4" r="0.5" fill="currentColor" stroke="none"/>
+        </svg>
+      </button>
+
+      <button id="themeToggleBtn" type="button" class="theme-btn" title="Cycle theme: System / Light / Dark" aria-label="Theme: System">
+        System
+      </button>
+
+      <button id="inspectorToggleBtn" type="button" class="btn-ghost btn-icon mobile-inspector-btn" title="Toggle inspector" aria-label="Toggle inspector" aria-expanded="false">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.2" y="2.5" width="11.6" height="11" rx="1.5"/>
+          <path d="M9.8 2.5v11"/>
+        </svg>
+      </button>
     </div>
+  </header>
 
-    <div class="grid" id="pageGrid"></div>
+  <!-- Disconnected Server Banner -->
+  <div id="disconnectedBanner" class="disconnected-banner hidden" role="alert">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 2.2 14 13H2L8 2.2Z"/>
+      <path d="M8 6.4v3.2M8 11.4v.1"/>
+    </svg>
+    <span>Local server is not responding. Keep <span class="mono">app.py</span> running and refresh to reconnect.</span>
+  </div>
 
-    <footer>
-      Copyright © 2026 Krish Kalantry • Released under the MIT License
-    </footer>
+  <!-- Main Workspace + Right Inspector Shell -->
+  <div class="app-shell" id="appShell">
+    <main class="workspace" id="workspace">
+      <!-- Centered Empty State -->
+      <div class="empty-state" id="emptyState">
+        <div class="empty-dropzone" id="dropzone" role="button" tabindex="0" aria-label="Drop PDFs here or click to browse">
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+              <path d="M14 3v5h5"/>
+              <path d="M12 17v-6M9.5 13.5 12 11l2.5 2.5"/>
+            </svg>
+          </div>
+          <p class="empty-title">Drop PDFs here or click to browse</p>
+          <p class="empty-caption">Runs locally at 127.0.0.1</p>
+        </div>
+      </div>
+
+      <!-- Responsive Page Grid -->
+      <div class="grid hidden" id="pageGrid" aria-label="Staged PDF pages"></div>
+    </main>
+
+    <!-- Mobile drawer backdrop -->
+    <div id="inspectorBackdrop" class="inspector-backdrop hidden"></div>
+
+    <!-- Collapsible Right Inspector Rail -->
+    <aside class="inspector" id="inspector" aria-label="Sources and export settings">
+      <div class="inspector-scroll">
+        <!-- Sources -->
+        <section class="inspector-section" aria-labelledby="sourcesHeading">
+          <div class="section-head">
+            <h2 class="section-title" id="sourcesHeading">Sources</h2>
+            <button id="clearBtn" type="button" class="btn-ghost btn-sm" disabled>Clear all</button>
+          </div>
+          <div id="sourcesEmpty" class="sources-empty">No files added yet.</div>
+          <div id="sourcesList" class="sources-list"></div>
+        </section>
+
+        <div class="inspector-divider"></div>
+
+        <!-- Quick Arrange -->
+        <section class="inspector-section" aria-labelledby="arrangeHeading">
+          <h2 class="section-title" id="arrangeHeading">Quick Arrange</h2>
+          <div class="quick-arrange">
+            <button id="reverseBtn" type="button" disabled title="Reverse page order">Reverse</button>
+            <button id="sortAZBtn" type="button" disabled title="Sort pages alphabetically by source filename">Sort A–Z</button>
+            <button id="addBlankBtn" type="button" title="Append a blank US Letter page">+ Blank</button>
+          </div>
+        </section>
+
+        <div class="inspector-divider"></div>
+
+        <!-- Export Settings -->
+        <section class="inspector-section" aria-labelledby="exportHeading">
+          <h2 class="section-title" id="exportHeading">Export Settings</h2>
+
+          <div class="field">
+            <label class="field-label" for="fileNameInput">
+              <span>Output filename</span>
+              <span class="field-hint">Auto-adds .pdf</span>
+            </label>
+            <input type="text" id="fileNameInput" value="combined.pdf" placeholder="combined.pdf" autocomplete="off">
+          </div>
+
+          <div class="field">
+            <span class="field-label">Mode</span>
+            <div class="segmented" role="radiogroup" aria-label="Export mode">
+              <button type="button" data-mode="editable" class="active" role="radio" aria-checked="true">Editable</button>
+              <button type="button" data-mode="bake" role="radio" aria-checked="false">Vector Flatten</button>
+              <button type="button" data-mode="raster" role="radio" aria-checked="false">Raster</button>
+            </div>
+            <!-- Hidden native select kept synced for simplicity -->
+            <select id="formMode" class="hidden" aria-hidden="true" tabindex="-1">
+              <option value="editable" selected>Editable</option>
+              <option value="bake">Vector Flatten</option>
+              <option value="raster">Raster</option>
+            </select>
+            <div id="modeHelper" class="field-hint">Keeps form fields and comments editable with searchable text.</div>
+          </div>
+
+          <!-- Editable-only -->
+          <div class="field" id="fieldScopeWrap">
+            <label class="field-label" for="fieldScope">Field isolation</label>
+            <select id="fieldScope">
+              <option value="page" selected>Per page (safest for duplicates)</option>
+              <option value="file">Per file (keeps linked fields)</option>
+            </select>
+          </div>
+
+          <!-- Raster-only -->
+          <div id="rasterOptionsWrap" class="hidden">
+            <div class="raster-grid">
+              <div class="field">
+                <label class="field-label" for="dpiSelect">DPI</label>
+                <select id="dpiSelect">
+                  <option value="150">150 DPI</option>
+                  <option value="300" selected>300 DPI</option>
+                  <option value="600">600 DPI</option>
+                  <option value="1200">1200 DPI</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="rasterFormat">Format</label>
+                <select id="rasterFormat">
+                  <option value="jpeg" selected>JPEG</option>
+                  <option value="png">PNG</option>
+                </select>
+              </div>
+            </div>
+            <label class="check-row" style="margin-top:8px;">
+              <input type="checkbox" id="grayscaleCheck">
+              <span>Grayscale output</span>
+            </label>
+            <div id="dpiWarn" class="field-hint warn hidden" style="margin-top:8px;">
+              600+ DPI uses significant RAM and creates very large files. 1200 DPI may exceed pixel limits on Letter/Legal pages.
+            </div>
+          </div>
+
+          <div class="check-list" style="margin-top:4px;">
+            <label class="check-row">
+              <input type="checkbox" id="stripMeta" checked>
+              <span>Strip metadata (Info + XMP)</span>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="stripEmbedded">
+              <span>Strip embedded files &amp; JS</span>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="addBookmarks">
+              <span>Add source bookmarks</span>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="compressCheck" checked>
+              <span>Compress output</span>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="encryptCheck">
+              <span>Encrypt (AES-256)</span>
+            </label>
+          </div>
+
+          <div id="pwWrap" class="pw-group hidden">
+            <div class="pw-input-wrap">
+              <input type="password" id="passwordInput" placeholder="Password" disabled autocomplete="new-password">
+              <button id="togglePwBtn" type="button" class="btn-ghost pw-eye-btn" disabled title="Show password" aria-label="Show password">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M1.8 8s2.4-4 6.2-4 6.2 4 6.2 4-2.4 4-6.2 4-6.2-4-6.2-4z"/>
+                  <circle cx="8" cy="8" r="1.8"/>
+                </svg>
+              </button>
+            </div>
+            <div id="pwByteCounter" class="byte-counter">0 / 127 bytes</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Pinned Rail Footer -->
+      <div class="inspector-footer">
+        <button id="mergeBtn" type="button" class="btn-primary export-btn" disabled>Export PDF</button>
+        <button id="exportSelectedBtn" type="button" class="btn-secondary export-sub-btn hidden">Export 0 selected</button>
+        <div id="postExportLine" class="post-export-line" aria-live="polite"></div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Full-Window Drag Overlay -->
+  <div id="dragOverlay" class="drag-overlay hidden" aria-hidden="true">
+    <div class="drag-overlay-card">
+      <div class="empty-icon" aria-hidden="true" style="margin-bottom:0;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 16V4M7 9l5-5 5 5"/>
+          <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+        </svg>
+      </div>
+      <p>Drop PDFs anywhere to add</p>
+      <span>Files stay strictly on 127.0.0.1</span>
+    </div>
   </div>
 
   <!-- Full-Page Preview Modal -->
   <div class="modal hidden" id="previewModal" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
-    <div class="modal-header">
-      <button id="prevPageBtn" type="button" class="secondary sm">← Prev</button>
-      <span id="previewTitle" class="modal-title">Page Preview</span>
-      <button id="nextPageBtn" type="button" class="secondary sm">Next →</button>
-      <button id="rotatePreviewBtn" type="button" class="secondary sm">Rotate 90°</button>
-      <button id="zoomToggleBtn" type="button" class="secondary sm">100%</button>
-      <button id="closeModalBtn" type="button" class="danger sm">Close (Esc)</button>
-    </div>
-    <div class="modal-body" id="previewBody">
-      <img id="previewImg" src="" alt="Full page preview">
-    </div>
-  </div>
-
-  <!-- Password Prompt Modal for Encrypted Input PDFs -->
-  <div class="modal hidden" id="pwModal" role="dialog" aria-modal="true" aria-labelledby="pwModalTitle">
-    <div class="dialog-card">
-      <h2 id="pwModalTitle">Password Required</h2>
-      <p id="pwModalMsg">Enter the password to unlock this PDF.</p>
-      <input type="password" id="pwModalInput" placeholder="PDF password">
-      <div class="dialog-actions">
-        <button id="pwCancelBtn" type="button" class="secondary sm">Skip File</button>
-        <button id="pwSubmitBtn" type="button" class="sm">Unlock</button>
+    <div class="preview-shell">
+      <div class="preview-toolbar">
+        <button id="prevPageBtn" type="button" class="btn-ghost btn-sm" aria-label="Previous page">← Prev</button>
+        <button id="nextPageBtn" type="button" class="btn-ghost btn-sm" aria-label="Next page">Next →</button>
+        <span class="divider-v" aria-hidden="true"></span>
+        <button id="rotatePreviewCcwBtn" type="button" class="btn-ghost btn-icon" title="Rotate 90° CCW" aria-label="Rotate 90 degrees counter-clockwise">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 8a5 5 0 1 0 1.4-3.5L3 6"/>
+            <path d="M3 2.5V6h3.5"/>
+          </svg>
+        </button>
+        <button id="rotatePreviewBtn" type="button" class="btn-ghost btn-icon" title="Rotate 90° CW (R)" aria-label="Rotate 90 degrees clockwise">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 8a5 5 0 1 1-1.4-3.5L13 6"/>
+            <path d="M13 2.5V6H9.5"/>
+          </svg>
+        </button>
+        <button id="deletePreviewBtn" type="button" class="btn-danger-ghost btn-icon" title="Remove page" aria-label="Remove current page">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 4.5h10M6.2 4.5V3.2h3.6v1.3M5 4.5l.5 8h5l.5-8"/>
+          </svg>
+        </button>
+        <span class="divider-v" aria-hidden="true"></span>
+        <button id="zoomToggleBtn" type="button" class="btn-secondary btn-sm" aria-label="Cycle zoom level">Fit</button>
+        <button id="closeModalBtn" type="button" class="btn-ghost btn-sm" aria-label="Close preview">Close (Esc)</button>
+      </div>
+      <div class="preview-body" id="previewBody">
+        <img id="previewImg" src="" alt="Full page preview">
+      </div>
+      <div id="previewMetaStrip" class="preview-meta-strip" aria-live="polite">
+        <span id="previewTitle">Page Preview</span>
       </div>
     </div>
   </div>
 
+  <!-- Password Unlock Modal -->
+  <div class="modal hidden" id="pwModal" role="dialog" aria-modal="true" aria-labelledby="pwModalTitle">
+    <div class="dialog-card">
+      <div class="section-head" style="margin-bottom:4px;">
+        <h2 id="pwModalTitle" style="margin:0;">Password Required</h2>
+        <span id="pwQueueBadge" class="counts-pill hidden"></span>
+      </div>
+      <p id="pwModalMsg">Enter the password to unlock this PDF.</p>
+      <div class="pw-input-wrap" style="margin-bottom:10px;">
+        <input type="password" id="pwModalInput" placeholder="PDF password" autocomplete="off">
+        <button id="pwModalEyeBtn" type="button" class="btn-ghost pw-eye-btn" title="Show password" aria-label="Show password">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1.8 8s2.4-4 6.2-4 6.2 4 6.2 4-2.4 4-6.2 4-6.2-4-6.2-4z"/>
+            <circle cx="8" cy="8" r="1.8"/>
+          </svg>
+        </button>
+      </div>
+      <div id="pwModalError" class="dialog-error hidden" role="alert"></div>
+      <div class="dialog-actions">
+        <button id="pwCancelBtn" type="button" class="btn-secondary btn-sm">Skip File</button>
+        <button id="pwSubmitBtn" type="button" class="btn-primary btn-sm">Unlock</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Progress Modal -->
+  <div class="modal hidden" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+    <div class="dialog-card">
+      <h2 id="exportModalTitle">Exporting PDF…</h2>
+      <p id="exportModalStatus" style="margin-bottom:4px;">Preparing pages…</p>
+      <div class="progress-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="exportProgressBar">
+        <div class="progress-bar-fill" id="exportProgressFill"></div>
+      </div>
+      <div class="progress-meta">
+        <span id="exportProgressPages">0 / 0</span>
+        <span id="exportProgressPct">0%</span>
+      </div>
+      <div id="exportWarningsBanner" class="warnings-banner hidden" role="status">
+        <ul id="exportWarningsList"></ul>
+        <button id="dismissWarningsBtn" type="button" class="btn-ghost btn-icon" aria-label="Dismiss warnings" style="width:20px;height:20px;">×</button>
+      </div>
+      <div class="dialog-actions">
+        <button id="exportCancelBtn" type="button" class="btn-secondary btn-sm">Cancel</button>
+        <button id="exportCloseBtn" type="button" class="btn-primary btn-sm hidden">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Modal (?) -->
+  <div class="modal hidden" id="shortcutsModal" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
+    <div class="dialog-card">
+      <div class="section-head" style="margin-bottom:6px;">
+        <h2 id="shortcutsTitle" style="margin:0;">Keyboard Shortcuts</h2>
+        <button id="shortcutsCloseBtn" type="button" class="btn-ghost btn-icon" aria-label="Close shortcuts">×</button>
+      </div>
+      <div class="shortcuts-list">
+        <div class="shortcut-row"><span>Undo</span><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> <kbd>Z</kbd></span></div>
+        <div class="shortcut-row"><span>Redo</span><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></span></div>
+        <div class="shortcut-row"><span>Navigate preview</span><span><kbd>←</kbd> <kbd>→</kbd></span></div>
+        <div class="shortcut-row"><span>Rotate page in preview</span><span><kbd>R</kbd></span></div>
+        <div class="shortcut-row"><span>Delete selected pages</span><span><kbd>Del</kbd> / <kbd>Backspace</kbd></span></div>
+        <div class="shortcut-row"><span>Close modal / exit select</span><span><kbd>Esc</kbd></span></div>
+        <div class="shortcut-row"><span>Show shortcuts</span><span><kbd>?</kbd></span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-blocking Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="false"></div>
+
   <script nonce="__CSP_NONCE__">
     const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
+    const THEME_STORAGE_KEY = 'pdf-combiner-theme';
+    const MAX_PASSWORD_BYTES = 127;
+    const MAX_UNDO = 30;
+    const FILE_COLOR_COUNT = 8;
+    const utf8Encoder = new TextEncoder();
 
+    const MODE_HELPERS = {
+      editable: 'Keeps form fields and comments editable with searchable text.',
+      bake: 'Locks forms and comments into vector graphics; text stays searchable.',
+      raster: 'Converts every page to a static image. Removes selectable text and forms.',
+    };
+
+    const ZOOM_LEVELS = ['fit', '100', '200'];
+
+    // --- DOM References ---
+    const appShell = document.getElementById('appShell');
+    const inspector = document.getElementById('inspector');
+    const inspectorBackdrop = document.getElementById('inspectorBackdrop');
+    const inspectorToggleBtn = document.getElementById('inspectorToggleBtn');
+    const disconnectedBanner = document.getElementById('disconnectedBanner');
+
+    const addPdfsBtn = document.getElementById('addPdfsBtn');
     const dropzone = document.getElementById('dropzone');
+    const emptyState = document.getElementById('emptyState');
+    const dragOverlay = document.getElementById('dragOverlay');
     const fileInput = document.getElementById('fileInput');
     const pageGrid = document.getElementById('pageGrid');
 
-    const formMode = document.getElementById('formMode');
-    const fieldScopeWrap = document.getElementById('fieldScopeWrap');
-    const fieldScope = document.getElementById('fieldScope');
-    const dpiWrap = document.getElementById('dpiWrap');
-    const dpiSelect = document.getElementById('dpiSelect');
-    const dpiWarn = document.getElementById('dpiWarn');
-    const stripMeta = document.getElementById('stripMeta');
-
-    const fileNameInput = document.getElementById('fileNameInput');
-    const encryptCheck = document.getElementById('encryptCheck');
-    const passwordInput = document.getElementById('passwordInput');
-    const togglePwBtn = document.getElementById('togglePwBtn');
-    const statusEl = document.getElementById('status');
-    const undoBtn = document.getElementById('undoBtn');
-    const clearBtn = document.getElementById('clearBtn');
-    const mergeBtn = document.getElementById('mergeBtn');
-
-    const bulkBar = document.getElementById('bulkBar');
+    const statusCounts = document.getElementById('statusCounts');
+    const selectContextBar = document.getElementById('selectContextBar');
+    const selectCountLabel = document.getElementById('selectCountLabel');
+    const thumbSizeSlider = document.getElementById('thumbSizeSlider');
     const selectModeBtn = document.getElementById('selectModeBtn');
     const selectAllBtn = document.getElementById('selectAllBtn');
     const deselectAllBtn = document.getElementById('deselectAllBtn');
     const rotateSelectedBtn = document.getElementById('rotateSelectedBtn');
     const duplicateSelectedBtn = document.getElementById('duplicateSelectedBtn');
     const deleteSelectedBtn = document.getElementById('deleteSelectedBtn');
-    const bulkHint = document.getElementById('bulkHint');
+    const undoBtn = document.getElementById('undoBtn');
+    const redoBtn = document.getElementById('redoBtn');
+    const shortcutsBtn = document.getElementById('shortcutsBtn');
+    const themeToggleBtn = document.getElementById('themeToggleBtn');
+
+    const sourcesEmpty = document.getElementById('sourcesEmpty');
+    const sourcesList = document.getElementById('sourcesList');
+    const clearBtn = document.getElementById('clearBtn');
+    const reverseBtn = document.getElementById('reverseBtn');
+    const sortAZBtn = document.getElementById('sortAZBtn');
+    const addBlankBtn = document.getElementById('addBlankBtn');
+
+    const fileNameInput = document.getElementById('fileNameInput');
+    const formMode = document.getElementById('formMode');
+    const modeButtons = Array.from(document.querySelectorAll('.segmented button[data-mode]'));
+    const modeHelper = document.getElementById('modeHelper');
+    const fieldScopeWrap = document.getElementById('fieldScopeWrap');
+    const fieldScope = document.getElementById('fieldScope');
+    const rasterOptionsWrap = document.getElementById('rasterOptionsWrap');
+    const dpiSelect = document.getElementById('dpiSelect');
+    const rasterFormat = document.getElementById('rasterFormat');
+    const grayscaleCheck = document.getElementById('grayscaleCheck');
+    const dpiWarn = document.getElementById('dpiWarn');
+    const stripMeta = document.getElementById('stripMeta');
+    const stripEmbedded = document.getElementById('stripEmbedded');
+    const addBookmarks = document.getElementById('addBookmarks');
+    const compressCheck = document.getElementById('compressCheck');
+    const encryptCheck = document.getElementById('encryptCheck');
+    const pwWrap = document.getElementById('pwWrap');
+    const passwordInput = document.getElementById('passwordInput');
+    const togglePwBtn = document.getElementById('togglePwBtn');
+    const pwByteCounter = document.getElementById('pwByteCounter');
+    const mergeBtn = document.getElementById('mergeBtn');
+    const exportSelectedBtn = document.getElementById('exportSelectedBtn');
+    const postExportLine = document.getElementById('postExportLine');
 
     const previewModal = document.getElementById('previewModal');
     const previewImg = document.getElementById('previewImg');
     const previewTitle = document.getElementById('previewTitle');
     const prevPageBtn = document.getElementById('prevPageBtn');
     const nextPageBtn = document.getElementById('nextPageBtn');
+    const rotatePreviewCcwBtn = document.getElementById('rotatePreviewCcwBtn');
     const rotatePreviewBtn = document.getElementById('rotatePreviewBtn');
+    const deletePreviewBtn = document.getElementById('deletePreviewBtn');
     const zoomToggleBtn = document.getElementById('zoomToggleBtn');
     const closeModalBtn = document.getElementById('closeModalBtn');
 
     const pwModal = document.getElementById('pwModal');
+    const pwQueueBadge = document.getElementById('pwQueueBadge');
     const pwModalMsg = document.getElementById('pwModalMsg');
     const pwModalInput = document.getElementById('pwModalInput');
+    const pwModalEyeBtn = document.getElementById('pwModalEyeBtn');
+    const pwModalError = document.getElementById('pwModalError');
     const pwCancelBtn = document.getElementById('pwCancelBtn');
     const pwSubmitBtn = document.getElementById('pwSubmitBtn');
 
-    const MAX_UNDO = 30;
-    const FILE_COLOR_COUNT = 8;
+    const exportModal = document.getElementById('exportModal');
+    const exportModalTitle = document.getElementById('exportModalTitle');
+    const exportModalStatus = document.getElementById('exportModalStatus');
+    const exportProgressBar = document.getElementById('exportProgressBar');
+    const exportProgressFill = document.getElementById('exportProgressFill');
+    const exportProgressPages = document.getElementById('exportProgressPages');
+    const exportProgressPct = document.getElementById('exportProgressPct');
+    const exportWarningsBanner = document.getElementById('exportWarningsBanner');
+    const exportWarningsList = document.getElementById('exportWarningsList');
+    const dismissWarningsBtn = document.getElementById('dismissWarningsBtn');
+    const exportCancelBtn = document.getElementById('exportCancelBtn');
+    const exportCloseBtn = document.getElementById('exportCloseBtn');
 
-    let pages = []; // { uid, fileId, colorIdx, pageIdx, name, thumb, rotation, selected }
+    const shortcutsModal = document.getElementById('shortcutsModal');
+    const shortcutsCloseBtn = document.getElementById('shortcutsCloseBtn');
+    const toastContainer = document.getElementById('toastContainer');
+
+    // --- State ---
+    let pages = []; // { uid, fileId, colorIdx, pageIdx, name, thumb, rotation, selected, isBlank?, widthPt?, heightPt?, hasWidgets?, hasAnnots? }
+    let sources = new Map(); // fileId -> doc metadata
     let undoStack = [];
+    let redoStack = [];
     let fileColorMap = new Map();
     let nextColorIdx = 0;
     let nextUid = 1;
 
     let selectMode = false;
+    let highlightedFileId = null;
     let lastClickedIdx = null;
     let dragSrcIdx = null;
+    let windowDragDepth = 0;
     let currentPreviewIdx = 0;
     let previewRequestSeq = 0;
-    let isZoomFull = false;
+    let zoomLevelIdx = 0;
     let isBusy = false;
 
-    function setStatus(msg, tone = 'info') {
-      statusEl.textContent = msg;
-      statusEl.className = 'status' + (tone === 'error' ? ' error' : tone === 'warn' ? ' warn' : '');
+    // --- Theme ---
+    const THEME_ORDER = ['system', 'light', 'dark'];
+    function applyTheme(pref) {
+      const val = THEME_ORDER.includes(pref) ? pref : 'system';
+      if (val === 'system') document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.setAttribute('data-theme', val);
+      const label = val.charAt(0).toUpperCase() + val.slice(1);
+      themeToggleBtn.textContent = label;
+      themeToggleBtn.setAttribute('aria-label', `Theme: ${label}`);
+      try { localStorage.setItem(THEME_STORAGE_KEY, val); } catch {}
     }
 
-    function updateReadyStatus() {
-      if (pages.length === 0) {
-        setStatus('');
-        return;
+    (function initTheme() {
+      let saved = 'system';
+      try { saved = localStorage.getItem(THEME_STORAGE_KEY) || 'system'; } catch {}
+      applyTheme(saved);
+    })();
+
+    themeToggleBtn.addEventListener('click', () => {
+      const cur = (() => {
+        try { return localStorage.getItem(THEME_STORAGE_KEY) || 'system'; } catch { return 'system'; }
+      })();
+      const next = THEME_ORDER[(THEME_ORDER.indexOf(cur) + 1) % THEME_ORDER.length];
+      applyTheme(next);
+    });
+
+    // --- Toasts ---
+    function showToast(message, { tone = 'info', actionLabel = null, onAction = null, duration = 4200 } = {}) {
+      const el = document.createElement('div');
+      el.className = 'toast' + (tone === 'error' ? ' error' : tone === 'warn' ? ' warn' : '');
+
+      const text = document.createElement('span');
+      text.textContent = message;
+      el.appendChild(text);
+
+      let timer = null;
+      const dismiss = () => {
+        if (timer) clearTimeout(timer);
+        el.remove();
+      };
+
+      if (actionLabel && typeof onAction === 'function') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'toast-action';
+        btn.textContent = actionLabel;
+        btn.addEventListener('click', () => {
+          dismiss();
+          onAction();
+        });
+        el.appendChild(btn);
       }
-      const fileCount = new Set(pages.map(p => p.fileId)).size;
-      setStatus(`${pages.length} page(s) from ${fileCount} PDF(s)`);
+
+      toastContainer.appendChild(el);
+      if (duration > 0) timer = setTimeout(dismiss, duration);
+      return dismiss;
     }
 
-    function setBusy(busy) {
-      isBusy = busy;
-      mergeBtn.disabled = busy || pages.length === 0;
-      clearBtn.disabled = busy || pages.length === 0;
-      undoBtn.disabled = busy || undoStack.length === 0;
-      fileInput.disabled = busy;
+    function formatBytes(bytes) {
+      if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     }
 
-    function pushUndo() {
-      undoStack.push(pages.map(p => ({ ...p, selected: false })));
-      if (undoStack.length > MAX_UNDO) undoStack.shift();
-      undoBtn.disabled = isBusy || undoStack.length === 0;
-    }
-
-    function performUndo() {
-      if (isBusy || undoStack.length === 0) return;
-      pages = undoStack.pop();
-      lastClickedIdx = null;
-      if (pages.length === 0) setSelectMode(false);
-      else renderGrid();
-      updateReadyStatus();
-      undoBtn.disabled = undoStack.length === 0;
+    function ptToIn(pt) {
+      return (pt / 72).toFixed(1);
     }
 
     function sanitizeFilename(raw) {
@@ -592,12 +2088,81 @@
       return name;
     }
 
+    function setBusy(busy) {
+      isBusy = busy;
+      fileInput.disabled = busy;
+      addPdfsBtn.disabled = busy;
+      updateActionButtons();
+    }
+
+    function updateActionButtons() {
+      const hasPages = pages.length > 0;
+      const selectedCount = pages.filter(p => p.selected).length;
+      mergeBtn.disabled = isBusy || !hasPages;
+      mergeBtn.textContent = hasPages ? `Export PDF (${pages.length})` : 'Export PDF';
+      exportSelectedBtn.classList.toggle('hidden', selectedCount === 0);
+      exportSelectedBtn.disabled = isBusy || selectedCount === 0;
+      exportSelectedBtn.textContent = `Export ${selectedCount} selected`;
+      clearBtn.disabled = isBusy || !hasPages;
+      reverseBtn.disabled = isBusy || pages.length < 2;
+      sortAZBtn.disabled = isBusy || pages.length < 2;
+      addBlankBtn.disabled = isBusy;
+      undoBtn.disabled = isBusy || undoStack.length === 0;
+      redoBtn.disabled = isBusy || redoStack.length === 0;
+    }
+
+    function updateCounts() {
+      const fileIds = new Set(pages.filter(p => !p.isBlank).map(p => p.fileId));
+      const fCount = fileIds.size;
+      const pCount = pages.length;
+      statusCounts.textContent = `${fCount} ${fCount === 1 ? 'file' : 'files'} · ${pCount} ${pCount === 1 ? 'page' : 'pages'}`;
+    }
+
+    function pushUndo() {
+      undoStack.push(pages.map(p => ({ ...p, selected: false })));
+      if (undoStack.length > MAX_UNDO) undoStack.shift();
+      redoStack = [];
+      updateActionButtons();
+    }
+
+    function performUndo() {
+      if (isBusy || undoStack.length === 0) return;
+      redoStack.push(pages.map(p => ({ ...p, selected: false })));
+      pages = undoStack.pop();
+      lastClickedIdx = null;
+      if (pages.length === 0) setSelectMode(false);
+      else renderAll();
+      updateActionButtons();
+    }
+
+    function performRedo() {
+      if (isBusy || redoStack.length === 0) return;
+      undoStack.push(pages.map(p => ({ ...p, selected: false })));
+      pages = redoStack.pop();
+      lastClickedIdx = null;
+      if (pages.length === 0) setSelectMode(false);
+      else renderAll();
+      updateActionButtons();
+    }
+
     function syncModeControls() {
       const mode = formMode.value;
+      modeButtons.forEach(btn => {
+        const active = btn.dataset.mode === mode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', String(active));
+      });
+      modeHelper.textContent = MODE_HELPERS[mode] || '';
       fieldScopeWrap.classList.toggle('hidden', mode !== 'editable');
-      dpiWrap.classList.toggle('hidden', mode !== 'raster');
+      rasterOptionsWrap.classList.toggle('hidden', mode !== 'raster');
       const highDpi = mode === 'raster' && Number(dpiSelect.value) >= 600;
       dpiWarn.classList.toggle('hidden', !highDpi);
+    }
+
+    function updatePasswordByteCounter() {
+      const bytes = utf8Encoder.encode(passwordInput.value || '').length;
+      pwByteCounter.textContent = `${bytes} / ${MAX_PASSWORD_BYTES} bytes`;
+      pwByteCounter.classList.toggle('over', bytes > MAX_PASSWORD_BYTES);
     }
 
     async function readErrorMessage(res) {
@@ -609,17 +2174,22 @@
       }
     }
 
-    function askPdfPassword(message) {
+    function askPdfPassword(message, { errorText = '', queueLabel = '' } = {}) {
       return new Promise(resolve => {
         pwModalMsg.textContent = message;
         pwModalInput.value = '';
+        pwModalInput.type = 'password';
+        pwModalError.textContent = errorText;
+        pwModalError.classList.toggle('hidden', !errorText);
+        pwQueueBadge.textContent = queueLabel;
+        pwQueueBadge.classList.toggle('hidden', !queueLabel);
         pwModal.classList.remove('hidden');
         document.body.classList.add('modal-open');
         pwModalInput.focus();
 
         const cleanup = result => {
           pwModal.classList.add('hidden');
-          if (previewModal.classList.contains('hidden')) {
+          if (previewModal.classList.contains('hidden') && exportModal.classList.contains('hidden') && shortcutsModal.classList.contains('hidden')) {
             document.body.classList.remove('modal-open');
           }
           pwSubmitBtn.removeEventListener('click', onSubmit);
@@ -643,6 +2213,7 @@
 
     async function uploadOnePdf(file) {
       let password = '';
+      let errorText = '';
       for (let attempt = 0; attempt < 4; attempt++) {
         const headers = {
           'Content-Type': 'application/pdf',
@@ -658,15 +2229,15 @@
           body: file,
         });
 
+        disconnectedBanner.classList.add('hidden');
         if (res.ok) return await res.json();
 
         let errData = {};
         try { errData = await res.json(); } catch {}
         if (res.status === 401 && (errData.error === 'password_required' || errData.error === 'wrong_password')) {
-          const msg = errData.error === 'wrong_password'
-            ? `Incorrect password for "${file.name}". Try again or skip.`
-            : `"${file.name}" is password-protected. Enter the password to open it:`;
-          const entered = await askPdfPassword(msg);
+          errorText = errData.error === 'wrong_password' ? 'Incorrect password. Try again or skip.' : '';
+          const msg = `"${file.name}" is password-protected. Enter the password to unlock it:`;
+          const entered = await askPdfPassword(msg, { errorText });
           if (entered === null) return null;
           password = entered;
           continue;
@@ -690,7 +2261,6 @@
             skipped += 1;
             continue;
           }
-          setStatus(`Loading ${file.name}...`);
           try {
             const data = await uploadOnePdf(file);
             if (!data) continue;
@@ -699,7 +2269,19 @@
               nextColorIdx += 1;
             }
             const colorIdx = fileColorMap.get(data.fileId);
-            data.thumbs.forEach((thumb, pageIdx) => {
+            sources.set(data.fileId, {
+              fileId: data.fileId,
+              name: data.name,
+              colorIdx,
+              pageCount: data.pageCount,
+              wasEncrypted: Boolean(data.wasEncrypted),
+              hasAcroform: Boolean(data.hasAcroform),
+              hasXfa: Boolean(data.hasXfa),
+              hasSignatures: Boolean(data.hasSignatures),
+              pages: data.pages || [],
+            });
+            (data.thumbs || []).forEach((thumb, pageIdx) => {
+              const pMeta = (data.pages && data.pages[pageIdx]) || {};
               pages.push({
                 uid: nextUid++,
                 fileId: data.fileId,
@@ -709,11 +2291,17 @@
                 thumb,
                 rotation: 0,
                 selected: false,
+                isBlank: false,
+                widthPt: pMeta.widthPt || 612,
+                heightPt: pMeta.heightPt || 792,
+                hasWidgets: Boolean(pMeta.hasWidgets),
+                hasAnnots: Boolean(pMeta.hasAnnots),
               });
             });
             loaded += 1;
-            renderGrid();
+            renderAll();
           } catch (err) {
+            if (err instanceof TypeError) disconnectedBanner.classList.remove('hidden');
             lastError = err.message || `Error loading ${file.name}`;
           }
         }
@@ -723,31 +2311,25 @@
       }
 
       if (lastError) {
-        setStatus(lastError, 'error');
+        showToast(lastError, { tone: 'error', duration: 6000 });
       } else if (skipped > 0) {
-        setStatus(`Loaded ${loaded} PDF(s); skipped ${skipped} non-PDF file(s).`, 'warn');
-      } else {
-        updateReadyStatus();
+        showToast(`Loaded ${loaded} PDF(s); skipped ${skipped} non-PDF file(s).`, { tone: 'warn' });
+      } else if (loaded > 0) {
+        showToast(`Added ${loaded} PDF${loaded === 1 ? '' : 's'}`);
       }
     }
 
     function setSelectMode(enabled) {
       selectMode = enabled;
       pageGrid.classList.toggle('select-mode', selectMode);
-      selectModeBtn.textContent = selectMode ? 'Select Pages: ON' : 'Select Pages: OFF';
-      selectModeBtn.classList.toggle('active-mode', selectMode);
-      selectAllBtn.classList.toggle('hidden', !selectMode);
-      deselectAllBtn.classList.toggle('hidden', !selectMode);
-      rotateSelectedBtn.classList.toggle('hidden', !selectMode);
-      duplicateSelectedBtn.classList.toggle('hidden', !selectMode);
-      deleteSelectedBtn.classList.toggle('hidden', !selectMode);
+      selectModeBtn.classList.toggle('active', selectMode);
+      selectModeBtn.setAttribute('aria-pressed', String(selectMode));
+      selectContextBar.classList.toggle('hidden', !selectMode);
+      statusCounts.classList.toggle('hidden', selectMode);
 
       if (!selectMode) {
         pages.forEach(p => { p.selected = false; });
         lastClickedIdx = null;
-        bulkHint.textContent = 'Click any page to preview';
-      } else {
-        bulkHint.textContent = 'Click or Shift+Click range • Drag a selected card to move group';
       }
       syncSelectionDOM();
     }
@@ -759,15 +2341,12 @@
         if (p.selected) selectedCount += 1;
         if (cards[idx]) cards[idx].classList.toggle('selected', p.selected);
       });
-      bulkBar.classList.toggle('hidden', pages.length === 0);
+      selectCountLabel.textContent = `${selectedCount} selected`;
       rotateSelectedBtn.disabled = selectedCount === 0;
       duplicateSelectedBtn.disabled = selectedCount === 0;
       deleteSelectedBtn.disabled = selectedCount === 0;
-      deleteSelectedBtn.textContent = `Delete Selected (${selectedCount})`;
-      if (pages.length > 0 && !selectMode) {
-        const fileCount = new Set(pages.map(p => p.fileId)).size;
-        bulkHint.textContent = `${pages.length} page(s) • ${fileCount} PDF(s) — click to preview`;
-      }
+      updateCounts();
+      updateActionButtons();
     }
 
     function clearDropIndicators() {
@@ -776,13 +2355,130 @@
       });
     }
 
+    function renderSources() {
+      const activeFileIds = new Set(pages.filter(p => !p.isBlank).map(p => p.fileId));
+      const activeSources = Array.from(sources.values()).filter(s => activeFileIds.has(s.fileId));
+      sourcesList.innerHTML = '';
+      sourcesEmpty.classList.toggle('hidden', activeSources.length > 0);
+
+      activeSources.forEach(src => {
+        const countInGrid = pages.filter(p => !p.isBlank && p.fileId === src.fileId).length;
+        const row = document.createElement('div');
+        row.className = 'source-row' + (highlightedFileId === src.fileId ? ' active' : '');
+        row.title = `Click to highlight pages from ${src.name}`;
+
+        const dot = document.createElement('span');
+        dot.className = `dot dot-c${src.colorIdx}`;
+
+        const info = document.createElement('div');
+        info.className = 'source-info';
+
+        const nameRow = document.createElement('div');
+        nameRow.className = 'source-name-row';
+
+        const name = document.createElement('span');
+        name.className = 'source-name';
+        name.textContent = src.name;
+        name.title = src.name;
+
+        const pgCount = document.createElement('span');
+        pgCount.className = 'source-pages';
+        pgCount.textContent = `${countInGrid}p`;
+
+        nameRow.append(name, pgCount);
+        info.appendChild(nameRow);
+
+        const tags = [];
+        if (src.hasAcroform) tags.push({ label: 'Form', cls: '' });
+        if (src.hasXfa) tags.push({ label: 'XFA', cls: 'warn' });
+        if (src.hasSignatures) tags.push({ label: 'Signed', cls: 'warn' });
+        if (src.wasEncrypted) tags.push({ label: 'Unlocked', cls: '' });
+        if (tags.length > 0) {
+          const tagRow = document.createElement('div');
+          tagRow.className = 'source-tags';
+          tags.forEach(t => {
+            const span = document.createElement('span');
+            span.className = 'src-tag' + (t.cls ? ` ${t.cls}` : '');
+            span.textContent = t.label;
+            tagRow.appendChild(span);
+          });
+          info.appendChild(tagRow);
+        }
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'btn-ghost source-remove';
+        removeBtn.textContent = '×';
+        removeBtn.title = `Remove ${src.name}`;
+        removeBtn.setAttribute('aria-label', `Remove all pages from ${src.name}`);
+        removeBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          pushUndo();
+          pages = pages.filter(p => p.isBlank || p.fileId !== src.fileId);
+          if (highlightedFileId === src.fileId) highlightedFileId = null;
+          lastClickedIdx = null;
+          renderAll();
+          showToast(`Removed ${src.name}`, { actionLabel: 'Undo', onAction: performUndo });
+        });
+
+        row.addEventListener('click', () => {
+          highlightedFileId = highlightedFileId === src.fileId ? null : src.fileId;
+          if (selectMode) {
+            const allSelected = pages.filter(p => !p.isBlank && p.fileId === src.fileId).every(p => p.selected);
+            pages.forEach(p => {
+              if (!p.isBlank && p.fileId === src.fileId) p.selected = !allSelected;
+            });
+            syncSelectionDOM();
+          }
+          renderSources();
+          pageGrid.querySelectorAll('.card').forEach((card, i) => {
+            const p = pages[i];
+            card.classList.toggle('source-highlight', Boolean(highlightedFileId && p && !p.isBlank && p.fileId === highlightedFileId));
+          });
+        });
+
+        row.append(dot, info, removeBtn);
+        sourcesList.appendChild(row);
+      });
+    }
+
+    function applyDynamicRotationScale(img, rotation) {
+      if (rotation !== 90 && rotation !== 270) {
+        img.style.removeProperty('--rot-scale');
+        return;
+      }
+      const nw = img.naturalWidth;
+      const nh = img.naturalHeight;
+      if (!nw || !nh) return;
+      const wrap = img.parentElement;
+      if (!wrap) return;
+      const availW = Math.max(wrap.clientWidth - 16, 1);
+      const availH = Math.max(wrap.clientHeight - 16, 1);
+      const renderedW = Math.min(availW, (availH * nw) / nh);
+      const renderedH = Math.min(availH, (availW * nh) / nw);
+      const scale = Math.min(availW / renderedH, availH / renderedW, 1);
+      img.style.setProperty('--rot-scale', scale.toFixed(3));
+    }
+
+    function makeIconSvg(paths) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.6');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.innerHTML = paths;
+      return svg;
+    }
+
     function renderGrid() {
       pageGrid.innerHTML = '';
-      mergeBtn.disabled = isBusy || pages.length === 0;
-      clearBtn.disabled = isBusy || pages.length === 0;
-      undoBtn.disabled = isBusy || undoStack.length === 0;
+      const hasPages = pages.length > 0;
+      emptyState.classList.toggle('hidden', hasPages);
+      pageGrid.classList.toggle('hidden', !hasPages);
 
-      if (pages.length === 0 && selectMode) {
+      if (!hasPages && selectMode) {
         setSelectMode(false);
         return;
       }
@@ -790,79 +2486,155 @@
       const frag = document.createDocumentFragment();
       pages.forEach((p, idx) => {
         const card = document.createElement('div');
-        card.className = `card file-c${p.colorIdx}` + (p.selected ? ' selected' : '');
+        card.className = 'card'
+          + (p.selected ? ' selected' : '')
+          + (highlightedFileId && !p.isBlank && p.fileId === highlightedFileId ? ' source-highlight' : '');
         card.draggable = true;
 
-        const top = document.createElement('div');
-        top.className = 'card-top';
+        // Top-left check badge
+        const check = document.createElement('span');
+        check.className = 'card-check';
+        check.appendChild(makeIconSvg('<path d="M3.2 8.2 6.4 11.4 12.8 4.8"/>'));
 
-        const badge = document.createElement('span');
-        badge.className = 'sel-badge';
-        badge.textContent = '✓';
-
-        const actions = document.createElement('div');
-        actions.className = 'card-actions';
+        // Hover/focus overlay pill (top-right)
+        const pill = document.createElement('div');
+        pill.className = 'card-overlay-pill';
 
         const rotBtn = document.createElement('button');
         rotBtn.type = 'button';
-        rotBtn.className = 'icon-btn';
-        rotBtn.textContent = '↻';
-        rotBtn.title = 'Rotate 90° clockwise';
-        rotBtn.setAttribute('aria-label', 'Rotate page 90 degrees');
+        rotBtn.className = 'pill-btn';
+        rotBtn.title = 'Rotate 90° CW';
+        rotBtn.setAttribute('aria-label', 'Rotate page 90 degrees clockwise');
+        rotBtn.appendChild(makeIconSvg('<path d="M13 8a5 5 0 1 1-1.4-3.5L13 6"/><path d="M13 2.5V6H9.5"/>'));
         rotBtn.addEventListener('click', e => {
           e.stopPropagation();
           pushUndo();
           p.rotation = (p.rotation + 90) % 360;
-          img.className = `rot-${p.rotation}`;
+          if (img) {
+            img.className = `rot-${p.rotation}`;
+            applyDynamicRotationScale(img, p.rotation);
+          }
+          renderGrid();
+        });
+
+        const zoomBtn = document.createElement('button');
+        zoomBtn.type = 'button';
+        zoomBtn.className = 'pill-btn';
+        zoomBtn.title = 'Preview page';
+        zoomBtn.setAttribute('aria-label', 'Preview page');
+        zoomBtn.appendChild(makeIconSvg('<circle cx="7" cy="7" r="4"/><path d="m10 10 3.2 3.2"/>'));
+        zoomBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          openPreview(idx);
         });
 
         const dupBtn = document.createElement('button');
         dupBtn.type = 'button';
-        dupBtn.className = 'icon-btn';
-        dupBtn.textContent = '+';
+        dupBtn.className = 'pill-btn';
         dupBtn.title = 'Duplicate page';
         dupBtn.setAttribute('aria-label', 'Duplicate page');
+        dupBtn.appendChild(makeIconSvg('<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"/><path d="M10.5 5.5V3.8a1 1 0 0 0-1-1H3.8a1 1 0 0 0-1 1v5.7a1 1 0 0 0 1 1h1.7"/>'));
         dupBtn.addEventListener('click', e => {
           e.stopPropagation();
           pushUndo();
           pages.splice(idx + 1, 0, { ...p, uid: nextUid++, selected: false });
           lastClickedIdx = null;
-          renderGrid();
-          updateReadyStatus();
+          renderAll();
         });
 
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
-        delBtn.className = 'icon-btn del';
-        delBtn.textContent = '×';
+        delBtn.className = 'pill-btn del';
         delBtn.title = 'Remove page';
         delBtn.setAttribute('aria-label', 'Remove page');
+        delBtn.appendChild(makeIconSvg('<path d="M4 4l8 8M12 4l-8 8"/>'));
         delBtn.addEventListener('click', e => {
           e.stopPropagation();
           pushUndo();
           pages.splice(idx, 1);
           lastClickedIdx = null;
-          renderGrid();
-          updateReadyStatus();
+          renderAll();
+          showToast('Removed 1 page', { actionLabel: 'Undo', onAction: performUndo });
         });
 
-        actions.append(rotBtn, dupBtn, delBtn);
-        top.append(badge, actions);
+        if (p.isBlank) pill.append(dupBtn, delBtn);
+        else pill.append(rotBtn, zoomBtn, dupBtn, delBtn);
 
+        // Aspect-safe thumbnail area
         const thumbWrap = document.createElement('div');
         thumbWrap.className = 'thumb-wrap';
 
-        const img = document.createElement('img');
-        img.src = 'data:image/png;base64,' + p.thumb;
-        img.alt = `${p.name} page ${p.pageIdx + 1}`;
-        img.className = `rot-${p.rotation}`;
-        img.draggable = false;
-        thumbWrap.appendChild(img);
+        let img = null;
+        if (p.isBlank) {
+          const blankArt = document.createElement('div');
+          blankArt.className = 'blank-page-art';
+          blankArt.textContent = 'Blank Page';
+          thumbWrap.appendChild(blankArt);
+        } else {
+          img = document.createElement('img');
+          img.alt = `${p.name} page ${p.pageIdx + 1}`;
+          img.className = `rot-${p.rotation}`;
+          img.draggable = false;
+          if (p.thumb) {
+            img.src = 'data:image/png;base64,' + p.thumb;
+            img.addEventListener('load', () => applyDynamicRotationScale(img, p.rotation));
+          } else {
+            thumbWrap.classList.add('is-loading');
+          }
+          thumbWrap.appendChild(img);
+        }
 
-        const info = document.createElement('div');
-        info.className = 'card-info';
-        info.textContent = `P.${idx + 1} · ${p.name} #${p.pageIdx + 1}`;
-        info.title = `Output page ${idx + 1} — ${p.name} (original page ${p.pageIdx + 1})`;
+        // Quiet bottom footer
+        const footer = document.createElement('div');
+        footer.className = 'card-footer';
+
+        const metaLeft = document.createElement('div');
+        metaLeft.className = 'card-meta-left';
+
+        const num = document.createElement('span');
+        num.className = 'card-num';
+        num.textContent = String(idx + 1);
+
+        const dot = document.createElement('span');
+        dot.className = 'dot ' + (p.isBlank ? 'dot-blank' : `dot-c${p.colorIdx}`);
+
+        const srcText = document.createElement('span');
+        srcText.className = 'card-src';
+        if (p.isBlank) {
+          srcText.textContent = 'Blank';
+          srcText.title = `Output page ${idx + 1} — Blank US Letter page`;
+        } else {
+          srcText.textContent = `${p.name} #${p.pageIdx + 1}`;
+          srcText.title = `Output page ${idx + 1} — ${p.name} (original page ${p.pageIdx + 1})`;
+        }
+
+        metaLeft.append(num, dot, srcText);
+
+        const badges = document.createElement('div');
+        badges.className = 'card-badges';
+        if (p.rotation % 360 !== 0) {
+          const b = document.createElement('span');
+          b.className = 'mini-glyph';
+          b.textContent = 'rot';
+          b.title = `Rotated ${p.rotation}°`;
+          badges.appendChild(b);
+        }
+        if (p.hasWidgets) {
+          const b = document.createElement('span');
+          b.className = 'mini-glyph';
+          b.textContent = 'form';
+          b.title = 'Contains form fields';
+          badges.appendChild(b);
+        }
+        if (p.hasAnnots) {
+          const b = document.createElement('span');
+          b.className = 'mini-glyph';
+          b.textContent = 'annot';
+          b.title = 'Contains annotations';
+          badges.appendChild(b);
+        }
+
+        footer.append(metaLeft, badges);
 
         card.addEventListener('click', e => {
           if (selectMode) {
@@ -876,7 +2648,7 @@
             }
             lastClickedIdx = idx;
             syncSelectionDOM();
-          } else {
+          } else if (!p.isBlank) {
             openPreview(idx);
           }
         });
@@ -947,10 +2719,10 @@
           }
 
           lastClickedIdx = null;
-          renderGrid();
+          renderAll();
         });
 
-        card.append(top, thumbWrap, info);
+        card.append(check, pill, thumbWrap, footer);
         frag.appendChild(card);
       });
 
@@ -958,15 +2730,47 @@
       syncSelectionDOM();
     }
 
+    function renderAll() {
+      renderGrid();
+      renderSources();
+      updateCounts();
+      updateActionButtons();
+    }
+
+    function applyZoomClass() {
+      const level = ZOOM_LEVELS[zoomLevelIdx];
+      previewImg.classList.remove('zoom-100', 'zoom-200');
+      if (level === '100') {
+        previewImg.classList.add('zoom-100');
+        zoomToggleBtn.textContent = '100%';
+      } else if (level === '200') {
+        previewImg.classList.add('zoom-200');
+        zoomToggleBtn.textContent = '200%';
+      } else {
+        zoomToggleBtn.textContent = 'Fit';
+      }
+    }
+
+    function formatPreviewMeta(idx, p) {
+      const parts = [`Page ${idx + 1} of ${pages.length}`, `${p.name} #${p.pageIdx + 1}`];
+      const w = (p.rotation === 90 || p.rotation === 270) ? (p.heightPt || 792) : (p.widthPt || 612);
+      const h = (p.rotation === 90 || p.rotation === 270) ? (p.widthPt || 612) : (p.heightPt || 792);
+      parts.push(`${ptToIn(w)} × ${ptToIn(h)} in`);
+      if (p.hasWidgets) parts.push('forms');
+      if (p.hasAnnots) parts.push('comments');
+      return parts.join(' · ');
+    }
+
     async function openPreview(idx) {
       if (idx < 0 || idx >= pages.length) return;
+      const p = pages[idx];
+      if (!p || p.isBlank) return;
       currentPreviewIdx = idx;
       const reqId = ++previewRequestSeq;
-      const p = pages[idx];
 
-      previewTitle.textContent = `Loading P.${idx + 1} (${p.name} #${p.pageIdx + 1})...`;
-      previewImg.src = 'data:image/png;base64,' + p.thumb;
-      previewImg.className = `rot-${p.rotation}` + (isZoomFull ? ' zoom-full' : '');
+      previewTitle.textContent = `Loading ${formatPreviewMeta(idx, p)}…`;
+      if (p.thumb) previewImg.src = 'data:image/png;base64,' + p.thumb;
+      applyZoomClass();
       prevPageBtn.disabled = idx === 0;
       nextPageBtn.disabled = idx === pages.length - 1;
       previewModal.classList.remove('hidden');
@@ -981,14 +2785,16 @@
           },
           body: JSON.stringify({ fileId: p.fileId, pageIdx: p.pageIdx, rotation: p.rotation, encoding: 'base64' }),
         });
+        disconnectedBanner.classList.add('hidden');
         if (!res.ok) throw new Error(await readErrorMessage(res));
         const data = await res.json();
         if (reqId === previewRequestSeq && !previewModal.classList.contains('hidden')) {
-          previewImg.className = isZoomFull ? 'zoom-full' : '';
           previewImg.src = 'data:image/png;base64,' + data.image;
-          previewTitle.textContent = `Page ${idx + 1} of ${pages.length} — ${p.name} (#${p.pageIdx + 1})`;
+          applyZoomClass();
+          previewTitle.textContent = formatPreviewMeta(idx, p);
         }
       } catch (err) {
+        if (err instanceof TypeError) disconnectedBanner.classList.remove('hidden');
         if (reqId === previewRequestSeq) {
           previewTitle.textContent = `Preview failed: ${err.message}`;
         }
@@ -998,34 +2804,86 @@
     function closePreview() {
       previewRequestSeq += 1;
       previewModal.classList.add('hidden');
-      if (pwModal.classList.contains('hidden')) {
+      if (pwModal.classList.contains('hidden') && exportModal.classList.contains('hidden') && shortcutsModal.classList.contains('hidden')) {
         document.body.classList.remove('modal-open');
       }
     }
 
-    // --- Event Wiring ---
-    formMode.addEventListener('change', syncModeControls);
-    dpiSelect.addEventListener('change', syncModeControls);
-    syncModeControls();
+    function setDrawerOpen(open) {
+      inspector.classList.toggle('drawer-open', open);
+      inspectorBackdrop.classList.toggle('hidden', !open);
+      inspectorToggleBtn.setAttribute('aria-expanded', String(open));
+    }
 
-    encryptCheck.addEventListener('change', () => {
-      passwordInput.disabled = !encryptCheck.checked;
-      togglePwBtn.disabled = !encryptCheck.checked;
+    // --- Export Helper (uses Phase 1 /merge for now; Phase 3 swaps to /export/start job polling) ---
+    async function runExport(targetPages) {
+      if (isBusy || targetPages.length === 0) return;
       if (encryptCheck.checked) {
-        passwordInput.focus();
-      } else {
-        passwordInput.value = '';
-        passwordInput.type = 'password';
-        togglePwBtn.textContent = 'Show';
+        if (!passwordInput.value) {
+          showToast('Enter a password or uncheck Encrypt.', { tone: 'error' });
+          passwordInput.focus();
+          return;
+        }
+        const pwBytes = utf8Encoder.encode(passwordInput.value).length;
+        if (pwBytes > MAX_PASSWORD_BYTES) {
+          showToast(`Password exceeds ${MAX_PASSWORD_BYTES} UTF-8 bytes.`, { tone: 'error' });
+          passwordInput.focus();
+          return;
+        }
       }
-    });
 
-    togglePwBtn.addEventListener('click', () => {
-      const hidden = passwordInput.type === 'password';
-      passwordInput.type = hidden ? 'text' : 'password';
-      togglePwBtn.textContent = hidden ? 'Hide' : 'Show';
-    });
+      const outName = sanitizeFilename(fileNameInput.value);
+      const mode = formMode.value;
+      const dpi = Number(dpiSelect.value);
 
+      setBusy(true);
+      try {
+        const res = await fetch('/merge', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': CSRF_TOKEN,
+          },
+          body: JSON.stringify({
+            order: targetPages.map(p => p.isBlank
+              ? { isBlank: true, widthPt: p.widthPt || 612, heightPt: p.heightPt || 792, rotation: p.rotation || 0 }
+              : { fileId: p.fileId, pageIdx: p.pageIdx, rotation: p.rotation }),
+            formMode: mode,
+            fieldScope: fieldScope.value,
+            dpi,
+            rasterFormat: rasterFormat.value,
+            grayscale: grayscaleCheck.checked,
+            stripMeta: stripMeta.checked,
+            stripEmbedded: stripEmbedded.checked,
+            addBookmarks: addBookmarks.checked,
+            compress: compressCheck.checked,
+            password: encryptCheck.checked ? passwordInput.value : '',
+            outputFilename: outName,
+          }),
+        });
+        disconnectedBanner.classList.add('hidden');
+        if (!res.ok) throw new Error(await readErrorMessage(res));
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = outName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        postExportLine.textContent = `Saved ${outName} · ${formatBytes(blob.size)}`;
+        showToast(`Saved ${outName} (${formatBytes(blob.size)})`);
+      } catch (err) {
+        if (err instanceof TypeError) disconnectedBanner.classList.remove('hidden');
+        showToast(`Export failed: ${err.message}`, { tone: 'error', duration: 6000 });
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    // --- Event Wiring ---
+    addPdfsBtn.addEventListener('click', () => { if (!isBusy) fileInput.click(); });
     dropzone.addEventListener('click', () => { if (!isBusy) fileInput.click(); });
     dropzone.addEventListener('keydown', e => {
       if ((e.key === 'Enter' || e.key === ' ') && !isBusy) {
@@ -1033,28 +2891,40 @@
         fileInput.click();
       }
     });
-    dropzone.addEventListener('dragover', e => {
-      e.preventDefault();
-      if (!isBusy) dropzone.classList.add('dragover');
-    });
-    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
-    dropzone.addEventListener('drop', e => {
-      e.preventDefault();
-      e.stopPropagation();
-      dropzone.classList.remove('dragover');
-      handleFiles(e.dataTransfer.files);
-    });
     fileInput.addEventListener('change', e => handleFiles(e.target.files));
 
-    // Prevent browser from opening dropped PDFs if user misses the dropzone
+    // Full-window drag-and-drop overlay for OS files
+    function isFileDrag(e) {
+      return e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+    }
+    window.addEventListener('dragenter', e => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      windowDragDepth += 1;
+      if (!isBusy) {
+        dragOverlay.classList.remove('hidden');
+        dropzone.classList.add('dragover');
+      }
+    });
     window.addEventListener('dragover', e => {
-      if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
-        e.preventDefault();
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+    });
+    window.addEventListener('dragleave', e => {
+      if (!isFileDrag(e)) return;
+      windowDragDepth = Math.max(0, windowDragDepth - 1);
+      if (windowDragDepth === 0) {
+        dragOverlay.classList.add('hidden');
+        dropzone.classList.remove('dragover');
       }
     });
     window.addEventListener('drop', e => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      windowDragDepth = 0;
+      dragOverlay.classList.add('hidden');
+      dropzone.classList.remove('dragover');
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-        e.preventDefault();
         handleFiles(e.dataTransfer.files);
       }
     });
@@ -1066,6 +2936,59 @@
       }
     });
 
+    // Thumbnail size slider
+    thumbSizeSlider.addEventListener('input', () => {
+      document.documentElement.style.setProperty('--card-min-width', `${thumbSizeSlider.value}px`);
+    });
+
+    // Mobile inspector toggle
+    inspectorToggleBtn.addEventListener('click', () => {
+      setDrawerOpen(!inspector.classList.contains('drawer-open'));
+    });
+    inspectorBackdrop.addEventListener('click', () => setDrawerOpen(false));
+
+    // Segmented mode control
+    modeButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        formMode.value = btn.dataset.mode;
+        syncModeControls();
+      });
+    });
+    formMode.addEventListener('change', syncModeControls);
+    dpiSelect.addEventListener('change', syncModeControls);
+    syncModeControls();
+
+    // Encryption toggle + UTF-8 byte counter
+    encryptCheck.addEventListener('change', () => {
+      const on = encryptCheck.checked;
+      pwWrap.classList.toggle('hidden', !on);
+      passwordInput.disabled = !on;
+      togglePwBtn.disabled = !on;
+      if (on) {
+        passwordInput.focus();
+      } else {
+        passwordInput.value = '';
+        passwordInput.type = 'password';
+        togglePwBtn.setAttribute('aria-label', 'Show password');
+        togglePwBtn.title = 'Show password';
+      }
+      updatePasswordByteCounter();
+    });
+    passwordInput.addEventListener('input', updatePasswordByteCounter);
+    togglePwBtn.addEventListener('click', () => {
+      const hidden = passwordInput.type === 'password';
+      passwordInput.type = hidden ? 'text' : 'password';
+      togglePwBtn.setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
+      togglePwBtn.title = hidden ? 'Hide password' : 'Show password';
+    });
+
+    pwModalEyeBtn.addEventListener('click', () => {
+      const hidden = pwModalInput.type === 'password';
+      pwModalInput.type = hidden ? 'text' : 'password';
+      pwModalEyeBtn.setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
+    });
+
+    // Selection & Quick Arrange
     selectModeBtn.addEventListener('click', () => setSelectMode(!selectMode));
     selectAllBtn.addEventListener('click', () => {
       pages.forEach(p => { p.selected = true; });
@@ -1080,9 +3003,9 @@
       if (!pages.some(p => p.selected)) return;
       pushUndo();
       pages.forEach(p => {
-        if (p.selected) p.rotation = (p.rotation + 90) % 360;
+        if (p.selected && !p.isBlank) p.rotation = (p.rotation + 90) % 360;
       });
-      renderGrid();
+      renderAll();
     });
     duplicateSelectedBtn.addEventListener('click', () => {
       if (!pages.some(p => p.selected)) return;
@@ -1094,121 +3017,183 @@
       });
       pages = nextPages;
       lastClickedIdx = null;
-      renderGrid();
-      updateReadyStatus();
+      renderAll();
     });
     deleteSelectedBtn.addEventListener('click', () => {
-      if (!pages.some(p => p.selected)) return;
+      const count = pages.filter(p => p.selected).length;
+      if (count === 0) return;
       pushUndo();
       pages = pages.filter(p => !p.selected);
       lastClickedIdx = null;
-      renderGrid();
-      updateReadyStatus();
+      renderAll();
+      showToast(`Removed ${count} page${count === 1 ? '' : 's'}`, { actionLabel: 'Undo', onAction: performUndo });
+    });
+
+    reverseBtn.addEventListener('click', () => {
+      if (pages.length < 2) return;
+      pushUndo();
+      pages.reverse();
+      renderAll();
+      showToast('Reversed page order', { actionLabel: 'Undo', onAction: performUndo });
+    });
+
+    sortAZBtn.addEventListener('click', () => {
+      if (pages.length < 2) return;
+      pushUndo();
+      pages.sort((a, b) => {
+        const na = a.isBlank ? '\uffff' : a.name.toLowerCase();
+        const nb = b.isBlank ? '\uffff' : b.name.toLowerCase();
+        if (na !== nb) return na.localeCompare(nb);
+        return (a.pageIdx || 0) - (b.pageIdx || 0);
+      });
+      renderAll();
+      showToast('Sorted pages A–Z', { actionLabel: 'Undo', onAction: performUndo });
+    });
+
+    addBlankBtn.addEventListener('click', () => {
+      pushUndo();
+      pages.push({
+        uid: nextUid++,
+        fileId: '__blank__',
+        colorIdx: -1,
+        pageIdx: 0,
+        name: 'Blank Page',
+        thumb: null,
+        rotation: 0,
+        selected: false,
+        isBlank: true,
+        widthPt: 612,
+        heightPt: 792,
+      });
+      renderAll();
+      showToast('Added blank page', { actionLabel: 'Undo', onAction: performUndo });
     });
 
     undoBtn.addEventListener('click', performUndo);
+    redoBtn.addEventListener('click', performRedo);
 
     clearBtn.addEventListener('click', async () => {
       if (isBusy || pages.length === 0) return;
-      if (!window.confirm('Clear all uploaded PDFs and staged pages?')) return;
+      const snapshotPages = pages.map(p => ({ ...p, selected: false }));
+      const snapshotSources = new Map(sources);
       setBusy(true);
       try {
         await fetch('/clear', {
           method: 'POST',
           headers: { 'X-CSRF-Token': CSRF_TOKEN },
         });
+      } catch {
+        // Ignore network errors while clearing client state
       } finally {
         pages = [];
+        sources.clear();
         undoStack = [];
+        redoStack = [];
         fileColorMap.clear();
+        highlightedFileId = null;
         nextColorIdx = 0;
         lastClickedIdx = null;
         fileInput.value = '';
+        postExportLine.textContent = '';
         setBusy(false);
         setSelectMode(false);
-        renderGrid();
-        setStatus('');
+        renderAll();
+        showToast(`Cleared ${snapshotPages.length} page${snapshotPages.length === 1 ? '' : 's'} from ${snapshotSources.size} file${snapshotSources.size === 1 ? '' : 's'}`);
       }
     });
 
-    mergeBtn.addEventListener('click', async () => {
-      if (isBusy || pages.length === 0) return;
-      if (encryptCheck.checked && !passwordInput.value) {
-        setStatus('Enter a password or uncheck Encrypt.', 'error');
-        passwordInput.focus();
-        return;
-      }
+    mergeBtn.addEventListener('click', () => runExport(pages));
+    exportSelectedBtn.addEventListener('click', () => runExport(pages.filter(p => p.selected)));
 
-      const outName = sanitizeFilename(fileNameInput.value);
-      const mode = formMode.value;
-      const dpi = Number(dpiSelect.value);
-
-      if (mode === 'raster') setStatus(`Merging & rasterizing at ${dpi} DPI...`);
-      else if (mode === 'bake') setStatus('Merging & vector-flattening PDF...');
-      else setStatus('Merging PDF...');
-
-      setBusy(true);
-      try {
-        const res = await fetch('/merge', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': CSRF_TOKEN,
-          },
-          body: JSON.stringify({
-            order: pages.map(p => ({ fileId: p.fileId, pageIdx: p.pageIdx, rotation: p.rotation })),
-            formMode: mode,
-            fieldScope: fieldScope.value,
-            dpi,
-            stripMeta: stripMeta.checked,
-            password: encryptCheck.checked ? passwordInput.value : '',
-          }),
-        });
-        if (!res.ok) {
-          throw new Error(await readErrorMessage(res));
-        }
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = outName;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setStatus(`Downloaded ${outName}`);
-      } catch (err) {
-        setStatus(`Error: ${err.message}`, 'error');
-      } finally {
-        setBusy(false);
-      }
+    // Preview Modal Controls
+    prevPageBtn.addEventListener('click', () => {
+      let i = currentPreviewIdx - 1;
+      while (i >= 0 && pages[i].isBlank) i -= 1;
+      if (i >= 0) openPreview(i);
     });
-
-    prevPageBtn.addEventListener('click', () => openPreview(currentPreviewIdx - 1));
-    nextPageBtn.addEventListener('click', () => openPreview(currentPreviewIdx + 1));
-    rotatePreviewBtn.addEventListener('click', () => {
+    nextPageBtn.addEventListener('click', () => {
+      let i = currentPreviewIdx + 1;
+      while (i < pages.length && pages[i].isBlank) i += 1;
+      if (i < pages.length) openPreview(i);
+    });
+    rotatePreviewCcwBtn.addEventListener('click', () => {
       const p = pages[currentPreviewIdx];
-      if (!p) return;
+      if (!p || p.isBlank) return;
       pushUndo();
-      p.rotation = (p.rotation + 90) % 360;
-      renderGrid();
+      p.rotation = (p.rotation + 270) % 360;
+      renderAll();
       openPreview(currentPreviewIdx);
     });
+    rotatePreviewBtn.addEventListener('click', () => {
+      const p = pages[currentPreviewIdx];
+      if (!p || p.isBlank) return;
+      pushUndo();
+      p.rotation = (p.rotation + 90) % 360;
+      renderAll();
+      openPreview(currentPreviewIdx);
+    });
+    deletePreviewBtn.addEventListener('click', () => {
+      if (currentPreviewIdx < 0 || currentPreviewIdx >= pages.length) return;
+      pushUndo();
+      pages.splice(currentPreviewIdx, 1);
+      renderAll();
+      showToast('Removed 1 page', { actionLabel: 'Undo', onAction: performUndo });
+      if (pages.length === 0) {
+        closePreview();
+      } else {
+        const nextIdx = Math.min(currentPreviewIdx, pages.length - 1);
+        if (pages[nextIdx].isBlank) closePreview();
+        else openPreview(nextIdx);
+      }
+    });
     zoomToggleBtn.addEventListener('click', () => {
-      isZoomFull = !isZoomFull;
-      previewImg.classList.toggle('zoom-full', isZoomFull);
-      zoomToggleBtn.textContent = isZoomFull ? 'Fit' : '100%';
+      zoomLevelIdx = (zoomLevelIdx + 1) % ZOOM_LEVELS.length;
+      applyZoomClass();
     });
     closeModalBtn.addEventListener('click', closePreview);
     previewModal.addEventListener('click', e => {
       if (e.target === previewModal) closePreview();
     });
 
+    // Shortcuts Modal
+    function openShortcuts() {
+      shortcutsModal.classList.remove('hidden');
+      document.body.classList.add('modal-open');
+    }
+    function closeShortcuts() {
+      shortcutsModal.classList.add('hidden');
+      if (previewModal.classList.contains('hidden') && pwModal.classList.contains('hidden') && exportModal.classList.contains('hidden')) {
+        document.body.classList.remove('modal-open');
+      }
+    }
+    shortcutsBtn.addEventListener('click', openShortcuts);
+    shortcutsCloseBtn.addEventListener('click', closeShortcuts);
+    shortcutsModal.addEventListener('click', e => {
+      if (e.target === shortcutsModal) closeShortcuts();
+    });
+
+    dismissWarningsBtn.addEventListener('click', () => exportWarningsBanner.classList.add('hidden'));
+    exportCloseBtn.addEventListener('click', () => {
+      exportModal.classList.add('hidden');
+      if (previewModal.classList.contains('hidden') && pwModal.classList.contains('hidden') && shortcutsModal.classList.contains('hidden')) {
+        document.body.classList.remove('modal-open');
+      }
+    });
+
+    // Global Keyboard Shortcuts
     document.addEventListener('keydown', e => {
       const tag = (e.target && e.target.tagName) || '';
       const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
       if (!pwModal.classList.contains('hidden')) return;
+
+      if (!shortcutsModal.classList.contains('hidden')) {
+        if (e.key === 'Escape' || e.key === '?') {
+          e.preventDefault();
+          closeShortcuts();
+        }
+        return;
+      }
 
       if (!previewModal.classList.contains('hidden')) {
         if (e.key === 'Escape') {
@@ -1216,10 +3201,10 @@
           closePreview();
         } else if (e.key === 'ArrowLeft') {
           e.preventDefault();
-          openPreview(currentPreviewIdx - 1);
+          prevPageBtn.click();
         } else if (e.key === 'ArrowRight') {
           e.preventDefault();
-          openPreview(currentPreviewIdx + 1);
+          nextPageBtn.click();
         } else if (e.key.toLowerCase() === 'r' && !inField) {
           e.preventDefault();
           rotatePreviewBtn.click();
@@ -1229,7 +3214,13 @@
 
       if (inField) return;
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      if (e.key === '?') {
+        e.preventDefault();
+        openShortcuts();
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        performRedo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         performUndo();
       } else if (selectMode && (e.key === 'Delete' || e.key === 'Backspace')) {
@@ -1239,8 +3230,13 @@
         }
       } else if (selectMode && e.key === 'Escape') {
         setSelectMode(false);
+      } else if (e.key === 'Escape' && inspector.classList.contains('drawer-open')) {
+        setDrawerOpen(false);
       }
     });
+
+    // Initial render
+    renderAll();
   </script>
 </body>
 </html>
