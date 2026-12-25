@@ -1,0 +1,20 @@
+# Ignore all PDF files to prevent accidental commits of sensitive documents
+*.pdf
+*.PDF
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Editor / OS clutter
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
