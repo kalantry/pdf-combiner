@@ -26,12 +26,12 @@ winget install -e --id Git.Git && winget install -e --id Python.Python.3.13
 
 Clone and launch (creates a local `.venv`, installs `pymupdf`, and opens the browser):
 ```powershell
-git clone https://github.com && cd pdf-combiner && .\run.bat
+git clone https://github.com/kalantry/pdf-combiner && cd pdf-combiner && .\run.bat
 ```
 
 ### macOS / Linux
 ```bash
-git clone https://github.com && cd pdf-combiner && bash run.sh
+git clone https://github.com/kalantry/pdf-combiner && cd pdf-combiner && bash run.sh
 ```
 
 ### Manual Setup
