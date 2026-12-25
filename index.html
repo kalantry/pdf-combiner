@@ -648,6 +648,7 @@
           'Content-Type': 'application/pdf',
           'X-CSRF-Token': CSRF_TOKEN,
           'X-Filename': encodeURIComponent(file.name),
+          'X-Include-Thumbs': '1',
         };
         if (password) headers['X-PDF-Password'] = encodeURIComponent(password);
 
@@ -978,7 +979,7 @@
             'Content-Type': 'application/json',
             'X-CSRF-Token': CSRF_TOKEN,
           },
-          body: JSON.stringify({ fileId: p.fileId, pageIdx: p.pageIdx, rotation: p.rotation }),
+          body: JSON.stringify({ fileId: p.fileId, pageIdx: p.pageIdx, rotation: p.rotation, encoding: 'base64' }),
         });
         if (!res.ok) throw new Error(await readErrorMessage(res));
         const data = await res.json();
