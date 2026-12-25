@@ -22,7 +22,7 @@ Requires Python 3.9+ and `pymupdf`.
 
 1. Clone the repo:
    ```bash
-   git clone https://github.com
+   git clone https://github.com/kalantry/pdf-combiner/
    cd pdf-combiner
    ```
 
