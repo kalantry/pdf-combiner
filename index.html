@@ -1590,7 +1590,7 @@
       <path d="M8 2.2 14 13H2L8 2.2Z"/>
       <path d="M8 6.4v3.2M8 11.4v.1"/>
     </svg>
-    <span>Local server is not responding. Keep <span class="mono">app.py</span> running and refresh to reconnect.</span>
+    <span>Local server disconnected — restart <span class="mono">app.py</span> to continue.</span>
   </div>
 
   <!-- Main Workspace + Right Inspector Shell -->
@@ -1883,8 +1883,14 @@
     const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
     const THEME_STORAGE_KEY = 'pdf-combiner-theme';
     const MAX_PASSWORD_BYTES = 127;
-    const MAX_UNDO = 30;
+    const MAX_UNDO = 50;
     const FILE_COLOR_COUNT = 8;
+    const MAX_THUMB_CONCURRENCY = 5;
+    const MAX_PREVIEW_CACHE = 8;
+    const DEFERRED_DELETE_MS = 8000;
+    const EXPORT_POLL_MS = 250;
+    const THUMB_MAX_DIM = 360;
+    const PREVIEW_MAX_DIM = 1600;
     const utf8Encoder = new TextEncoder();
 
     const MODE_HELPERS = {
@@ -1894,9 +1900,10 @@
     };
 
     const ZOOM_LEVELS = ['fit', '100', '200'];
+    const FOCUSABLE_SELECTOR = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
     // --- DOM References ---
-    const appShell = document.getElementById('appShell');
+    const workspace = document.getElementById('workspace');
     const inspector = document.getElementById('inspector');
     const inspectorBackdrop = document.getElementById('inspectorBackdrop');
     const inspectorToggleBtn = document.getElementById('inspectorToggleBtn');
@@ -1993,23 +2000,49 @@
     const toastContainer = document.getElementById('toastContainer');
 
     // --- State ---
-    let pages = []; // { uid, fileId, colorIdx, pageIdx, name, thumb, rotation, selected, isBlank?, widthPt?, heightPt?, hasWidgets?, hasAnnots? }
-    let sources = new Map(); // fileId -> doc metadata
+    let docs = new Map(); // fileId -> { fileId, name, colorIdx, pageCount, fileSize, wasEncrypted, hasAcroform, hasXfa, hasSignatures, hasMetadata, hasEmbeddedFiles, hasJs, hasBookmarks, pages }
+    let pages = [];       // { uid, fileId, pageIdx, rotation, isBlank, widthPt, heightPt, selected }
     let undoStack = [];
     let redoStack = [];
-    let fileColorMap = new Map();
     let nextColorIdx = 0;
     let nextUid = 1;
 
     let selectMode = false;
     let highlightedFileId = null;
     let lastClickedIdx = null;
+    let isBusy = false;
+
+    // Drag-and-drop state
     let dragSrcIdx = null;
     let windowDragDepth = 0;
+    let autoScrollRaf = null;
+    let autoScrollSpeed = 0;
+
+    // Deferred deletion state (keeps Undo honest with backend)
+    const pendingDeletes = new Map(); // fileId -> timerId
+    let deferredClear = null;         // { timerId, fileIds, docsSnapshot, pagesSnapshot, nextColorIdxSnapshot }
+
+    // Thumbnail lazy loader & concurrency pool
+    const thumbUrlCache = new Map();  // `${fileId}:${pageIdx}:${rot}` -> blobUrl
+    const thumbInFlight = new Map();  // cacheKey -> Promise<string | null>
+    const thumbQueue = [];            // { cacheKey, fileId, pageIdx, rotation, img, wrap }
+    let thumbActiveCount = 0;
+
+    // Preview state & small LRU cache
+    const previewUrlCache = new Map(); // `${fileId}:${pageIdx}:${rot}` -> blobUrl (insertion ordered)
+    const previewInFlight = new Map(); // cacheKey -> Promise<string | null>
     let currentPreviewIdx = 0;
     let previewRequestSeq = 0;
+    let previewAbortCtrl = null;
     let zoomLevelIdx = 0;
-    let isBusy = false;
+
+    // Modal focus restoration
+    const modalReturnFocus = new WeakMap();
+
+    // Active async export job state
+    let activeExportJobId = null;
+    let activeExportPollTimer = null;
+    let activeExportCancelRequested = false;
 
     // --- Theme ---
     const THEME_ORDER = ['system', 'light', 'dark'];
@@ -2033,9 +2066,129 @@
       const cur = (() => {
         try { return localStorage.getItem(THEME_STORAGE_KEY) || 'system'; } catch { return 'system'; }
       })();
-      const next = THEME_ORDER[(THEME_ORDER.indexOf(cur) + 1) % THEME_ORDER.length];
-      applyTheme(next);
+      applyTheme(THEME_ORDER[(THEME_ORDER.indexOf(cur) + 1) % THEME_ORDER.length]);
     });
+
+    // --- Utility Helpers ---
+    function formatBytes(bytes) {
+      if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function ptToIn(pt) {
+      return (pt / 72).toFixed(1);
+    }
+
+    function sanitizeFilename(raw) {
+      let name = (raw || '').trim() || 'combined.pdf';
+      name = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '');
+      if (!name) name = 'combined.pdf';
+      if (!name.toLowerCase().endsWith('.pdf')) name += '.pdf';
+      return name;
+    }
+
+    function parseContentDispositionFilename(headerValue, fallback) {
+      if (!headerValue) return fallback;
+      const utf8Match = headerValue.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+      if (utf8Match && utf8Match[1]) {
+        try {
+          const decoded = decodeURIComponent(utf8Match[1].trim());
+          if (decoded) return sanitizeFilename(decoded);
+        } catch {}
+      }
+      const asciiMatch = headerValue.match(/filename\s*=\s*"([^"]+)"/i) || headerValue.match(/filename\s*=\s*([^;\s]+)/i);
+      if (asciiMatch && asciiMatch[1]) {
+        return sanitizeFilename(asciiMatch[1].trim());
+      }
+      return fallback;
+    }
+
+    function markDisconnected(isDisconnected) {
+      disconnectedBanner.classList.toggle('hidden', !isDisconnected);
+    }
+
+    function isNetworkError(err) {
+      return err instanceof TypeError;
+    }
+
+    async function readErrorMessage(res) {
+      try {
+        const data = await res.json();
+        return data.message || data.error || `HTTP ${res.status}`;
+      } catch {
+        return `HTTP ${res.status}`;
+      }
+    }
+
+    function makeIconSvg(paths) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.6');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.innerHTML = paths;
+      return svg;
+    }
+
+    // --- Modal Focus Trap & Restore ---
+    function getOpenModal() {
+      if (!pwModal.classList.contains('hidden')) return pwModal;
+      if (!exportModal.classList.contains('hidden')) return exportModal;
+      if (!previewModal.classList.contains('hidden')) return previewModal;
+      if (!shortcutsModal.classList.contains('hidden')) return shortcutsModal;
+      return null;
+    }
+
+    function showModal(modalEl, initialFocusEl = null) {
+      if (modalEl.classList.contains('hidden')) {
+        modalReturnFocus.set(modalEl, document.activeElement);
+        modalEl.classList.remove('hidden');
+        document.body.classList.add('modal-open');
+      }
+      if (initialFocusEl && typeof initialFocusEl.focus === 'function') {
+        initialFocusEl.focus();
+      } else {
+        const first = modalEl.querySelector(FOCUSABLE_SELECTOR);
+        if (first) first.focus();
+      }
+    }
+
+    function hideModal(modalEl) {
+      if (modalEl.classList.contains('hidden')) return;
+      modalEl.classList.add('hidden');
+      if (!getOpenModal()) {
+        document.body.classList.remove('modal-open');
+      }
+      const prev = modalReturnFocus.get(modalEl);
+      modalReturnFocus.delete(modalEl);
+      if (prev && prev.isConnected && typeof prev.focus === 'function') {
+        prev.focus();
+      }
+    }
+
+    function trapFocusInModal(e, modalEl) {
+      if (e.key !== 'Tab') return;
+      const focusables = Array.from(modalEl.querySelectorAll(FOCUSABLE_SELECTOR))
+        .filter(el => el.offsetParent !== null);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || !modalEl.contains(document.activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else {
+        if (document.activeElement === last || !modalEl.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
 
     // --- Toasts ---
     function showToast(message, { tone = 'info', actionLabel = null, onAction = null, duration = 4200 } = {}) {
@@ -2069,23 +2222,343 @@
       return dismiss;
     }
 
-    function formatBytes(bytes) {
-      if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
-      if (bytes < 1024) return `${bytes} B`;
-      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    // --- Object URL & Cache Management (Zero Leaks) ---
+    function imgCacheKey(fileId, pageIdx, rotation) {
+      return `${fileId}:${pageIdx}:${rotation % 360}`;
     }
 
-    function ptToIn(pt) {
-      return (pt / 72).toFixed(1);
+    function revokeThumbUrlsForFile(fileId) {
+      const prefix = `${fileId}:`;
+      for (const [key, url] of thumbUrlCache.entries()) {
+        if (key.startsWith(prefix)) {
+          URL.revokeObjectURL(url);
+          thumbUrlCache.delete(key);
+        }
+      }
     }
 
-    function sanitizeFilename(raw) {
-      let name = (raw || '').trim() || 'combined.pdf';
-      name = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '');
-      if (!name) name = 'combined.pdf';
-      if (!name.toLowerCase().endsWith('.pdf')) name += '.pdf';
-      return name;
+    function revokeAllThumbUrls() {
+      for (const url of thumbUrlCache.values()) {
+        URL.revokeObjectURL(url);
+      }
+      thumbUrlCache.clear();
+      thumbQueue.length = 0;
+    }
+
+    function revokePreviewUrlsForFile(fileId) {
+      const prefix = `${fileId}:`;
+      for (const [key, url] of previewUrlCache.entries()) {
+        if (key.startsWith(prefix)) {
+          URL.revokeObjectURL(url);
+          previewUrlCache.delete(key);
+        }
+      }
+    }
+
+    function revokeAllPreviewUrls() {
+      for (const url of previewUrlCache.values()) {
+        URL.revokeObjectURL(url);
+      }
+      previewUrlCache.clear();
+    }
+
+    function cachePreviewUrl(key, url) {
+      if (previewUrlCache.has(key)) {
+        const old = previewUrlCache.get(key);
+        if (old !== url) URL.revokeObjectURL(old);
+        previewUrlCache.delete(key);
+      }
+      previewUrlCache.set(key, url);
+      while (previewUrlCache.size > MAX_PREVIEW_CACHE) {
+        const oldestKey = previewUrlCache.keys().next().value;
+        const oldestUrl = previewUrlCache.get(oldestKey);
+        URL.revokeObjectURL(oldestUrl);
+        previewUrlCache.delete(oldestKey);
+      }
+    }
+
+    // --- Lazy Thumbnail Observer + Concurrency Pool (max 5 parallel POST /thumb) ---
+    function applyDynamicRotationScale(img, deltaRot) {
+      const d = ((deltaRot % 360) + 360) % 360;
+      if (d !== 90 && d !== 270) {
+        img.style.removeProperty('--rot-scale');
+        return;
+      }
+      const nw = img.naturalWidth;
+      const nh = img.naturalHeight;
+      if (!nw || !nh) return;
+      const wrap = img.parentElement;
+      if (!wrap) return;
+      const availW = Math.max(wrap.clientWidth - 16, 1);
+      const availH = Math.max(wrap.clientHeight - 16, 1);
+      const renderedW = Math.min(availW, (availH * nw) / nh);
+      const renderedH = Math.min(availH, (availW * nh) / nw);
+      const scale = Math.min(availW / renderedH, availH / renderedW, 1);
+      img.style.setProperty('--rot-scale', scale.toFixed(3));
+    }
+
+    function setImgRotationVisual(img, targetRot) {
+      const renderedRot = Number(img.dataset.renderedRot || 0);
+      const delta = ((targetRot - renderedRot) % 360 + 360) % 360;
+      img.className = `rot-${delta}`;
+      applyDynamicRotationScale(img, delta);
+    }
+
+    function fetchThumbUrl(fileId, pageIdx, rotation) {
+      const key = imgCacheKey(fileId, pageIdx, rotation);
+      if (thumbUrlCache.has(key)) {
+        return Promise.resolve(thumbUrlCache.get(key));
+      }
+      if (thumbInFlight.has(key)) {
+        return thumbInFlight.get(key);
+      }
+      const promise = (async () => {
+        try {
+          const res = await fetch('/thumb', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': CSRF_TOKEN,
+            },
+            body: JSON.stringify({ fileId, pageIdx, rot: rotation % 360, maxDim: THUMB_MAX_DIM }),
+          });
+          markDisconnected(false);
+          if (!res.ok) return null;
+          const blob = await res.blob();
+          if (!docs.has(fileId)) return null;
+          const url = URL.createObjectURL(blob);
+          const existing = thumbUrlCache.get(key);
+          if (existing) URL.revokeObjectURL(existing);
+          thumbUrlCache.set(key, url);
+          return url;
+        } catch (err) {
+          if (isNetworkError(err)) markDisconnected(true);
+          return null;
+        } finally {
+          thumbInFlight.delete(key);
+        }
+      })();
+      thumbInFlight.set(key, promise);
+      return promise;
+    }
+
+    function pumpThumbQueue() {
+      while (thumbActiveCount < MAX_THUMB_CONCURRENCY && thumbQueue.length > 0) {
+        const job = thumbQueue.shift();
+        if (!job.img.isConnected) continue;
+        if (job.img.dataset.wantKey !== job.cacheKey) continue;
+        if (thumbUrlCache.has(job.cacheKey)) {
+          job.img.src = thumbUrlCache.get(job.cacheKey);
+          job.img.dataset.renderedRot = String(job.rotation);
+          job.img.className = 'rot-0';
+          job.img.style.removeProperty('--rot-scale');
+          job.wrap.classList.remove('is-loading');
+          continue;
+        }
+        thumbActiveCount += 1;
+        fetchThumbUrl(job.fileId, job.pageIdx, job.rotation)
+          .then(url => {
+            if (!url || !job.img.isConnected) return;
+            if (job.img.dataset.wantKey !== job.cacheKey) return;
+            job.img.src = url;
+            job.img.dataset.renderedRot = String(job.rotation);
+            job.img.className = 'rot-0';
+            job.img.style.removeProperty('--rot-scale');
+            job.wrap.classList.remove('is-loading');
+          })
+          .finally(() => {
+            thumbActiveCount -= 1;
+            pumpThumbQueue();
+          });
+      }
+    }
+
+    function enqueueThumbLoad(fileId, pageIdx, rotation, img, wrap) {
+      const cacheKey = imgCacheKey(fileId, pageIdx, rotation);
+      img.dataset.wantKey = cacheKey;
+      if (thumbUrlCache.has(cacheKey)) {
+        img.src = thumbUrlCache.get(cacheKey);
+        img.dataset.renderedRot = String(rotation);
+        img.className = 'rot-0';
+        img.style.removeProperty('--rot-scale');
+        wrap.classList.remove('is-loading');
+        return;
+      }
+      if (!img.getAttribute('src')) {
+        wrap.classList.add('is-loading');
+      }
+      thumbQueue.push({ cacheKey, fileId, pageIdx, rotation, img, wrap });
+      pumpThumbQueue();
+    }
+
+    const thumbObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const wrap = entry.target;
+        thumbObserver.unobserve(wrap);
+        const img = wrap.querySelector('img');
+        if (!img) continue;
+        const fileId = wrap.dataset.fileId;
+        const pageIdx = Number(wrap.dataset.pageIdx);
+        const rotation = Number(wrap.dataset.rotation || 0);
+        if (fileId) enqueueThumbLoad(fileId, pageIdx, rotation, img, wrap);
+      }
+    }, { rootMargin: '300px' });
+
+    // --- Backend File Lifecycle & Deferred Purge ---
+    async function backendDeleteFile(fileId) {
+      try {
+        await fetch('/delete-file', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': CSRF_TOKEN,
+          },
+          body: JSON.stringify({ fileId }),
+        });
+      } catch (err) {
+        if (isNetworkError(err)) markDisconnected(true);
+      }
+    }
+
+    async function backendDiscardPending(pendingId) {
+      try {
+        await fetch('/discard-pending', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': CSRF_TOKEN,
+          },
+          body: JSON.stringify({ pendingId }),
+        });
+      } catch {
+        // Best-effort cleanup
+      }
+    }
+
+    function fileStillReferencedAnywhere(fileId) {
+      if (pages.some(p => !p.isBlank && p.fileId === fileId)) return true;
+      return false;
+    }
+
+    function pruneFileFromHistory(fileId) {
+      const strip = stack => stack
+        .map(snap => snap.filter(p => p.isBlank || p.fileId !== fileId))
+        .filter((snap, i, arr) => i === 0 || snap.length !== arr[i - 1].length || snap.some((p, j) => p.uid !== arr[i - 1][j]?.uid));
+      undoStack = strip(undoStack);
+      redoStack = strip(redoStack);
+      updateActionButtons();
+    }
+
+    function finalizePendingDelete(fileId) {
+      const timerId = pendingDeletes.get(fileId);
+      if (timerId !== undefined) {
+        clearTimeout(timerId);
+        pendingDeletes.delete(fileId);
+      }
+      if (fileStillReferencedAnywhere(fileId)) return;
+      pruneFileFromHistory(fileId);
+      docs.delete(fileId);
+      revokeThumbUrlsForFile(fileId);
+      revokePreviewUrlsForFile(fileId);
+      backendDeleteFile(fileId);
+    }
+
+    function cancelPendingDelete(fileId) {
+      const timerId = pendingDeletes.get(fileId);
+      if (timerId !== undefined) {
+        clearTimeout(timerId);
+        pendingDeletes.delete(fileId);
+      }
+    }
+
+    function scheduleDeferredDelete(fileId, fileName) {
+      cancelPendingDelete(fileId);
+      const timerId = setTimeout(() => finalizePendingDelete(fileId), DEFERRED_DELETE_MS);
+      pendingDeletes.set(fileId, timerId);
+      showToast(`Removed ${fileName}`, {
+        duration: DEFERRED_DELETE_MS,
+        actionLabel: 'Undo',
+        onAction: () => {
+          if (pendingDeletes.has(fileId)) {
+            cancelPendingDelete(fileId);
+            performUndo();
+          }
+        },
+      });
+    }
+
+    async function finalizeDeferredClear() {
+      if (!deferredClear) return;
+      const pending = deferredClear;
+      deferredClear = null;
+      clearTimeout(pending.timerId);
+
+      // If no new files were uploaded since Clear All, call /clear; otherwise delete only old unused fileIds.
+      const stillActive = new Set(pages.filter(p => !p.isBlank).map(p => p.fileId));
+      const allOldUnused = pending.fileIds.every(fid => !stillActive.has(fid));
+      if (docs.size === 0 && allOldUnused) {
+        for (const fid of pending.fileIds) {
+          revokeThumbUrlsForFile(fid);
+          revokePreviewUrlsForFile(fid);
+        }
+        try {
+          await fetch('/clear', {
+            method: 'POST',
+            headers: { 'X-CSRF-Token': CSRF_TOKEN },
+          });
+        } catch (err) {
+          if (isNetworkError(err)) markDisconnected(true);
+        }
+      } else {
+        for (const fid of pending.fileIds) {
+          if (!stillActive.has(fid)) {
+            revokeThumbUrlsForFile(fid);
+            revokePreviewUrlsForFile(fid);
+            backendDeleteFile(fid);
+          }
+        }
+      }
+    }
+
+    // --- State Mutations & Undo/Redo (capped at 50) ---
+    function snapshotPages() {
+      return pages.map(p => ({ ...p, selected: false }));
+    }
+
+    function pushUndo() {
+      undoStack.push(snapshotPages());
+      if (undoStack.length > MAX_UNDO) undoStack.shift();
+      redoStack = [];
+      updateActionButtons();
+    }
+
+    function performUndo() {
+      if (isBusy || undoStack.length === 0) return;
+      redoStack.push(snapshotPages());
+      if (redoStack.length > MAX_UNDO) redoStack.shift();
+      pages = undoStack.pop();
+      // Cancel deferred delete for any file restored by Undo.
+      for (const p of pages) {
+        if (!p.isBlank && pendingDeletes.has(p.fileId)) {
+          cancelPendingDelete(p.fileId);
+        }
+      }
+      lastClickedIdx = null;
+      if (pages.length === 0) setSelectMode(false);
+      else renderAll();
+      updateActionButtons();
+    }
+
+    function performRedo() {
+      if (isBusy || redoStack.length === 0) return;
+      undoStack.push(snapshotPages());
+      if (undoStack.length > MAX_UNDO) undoStack.shift();
+      pages = redoStack.pop();
+      lastClickedIdx = null;
+      if (pages.length === 0) setSelectMode(false);
+      else renderAll();
+      updateActionButtons();
     }
 
     function setBusy(busy) {
@@ -2093,6 +2566,9 @@
       fileInput.disabled = busy;
       addPdfsBtn.disabled = busy;
       updateActionButtons();
+      // Disable card action buttons and arrange controls during active upload/export
+      pageGrid.querySelectorAll('.pill-btn').forEach(btn => { btn.disabled = busy; });
+      sourcesList.querySelectorAll('.source-remove').forEach(btn => { btn.disabled = busy; });
     }
 
     function updateActionButtons() {
@@ -2109,6 +2585,9 @@
       addBlankBtn.disabled = isBusy;
       undoBtn.disabled = isBusy || undoStack.length === 0;
       redoBtn.disabled = isBusy || redoStack.length === 0;
+      rotateSelectedBtn.disabled = isBusy || selectedCount === 0;
+      duplicateSelectedBtn.disabled = isBusy || selectedCount === 0;
+      deleteSelectedBtn.disabled = isBusy || selectedCount === 0;
     }
 
     function updateCounts() {
@@ -2116,33 +2595,6 @@
       const fCount = fileIds.size;
       const pCount = pages.length;
       statusCounts.textContent = `${fCount} ${fCount === 1 ? 'file' : 'files'} · ${pCount} ${pCount === 1 ? 'page' : 'pages'}`;
-    }
-
-    function pushUndo() {
-      undoStack.push(pages.map(p => ({ ...p, selected: false })));
-      if (undoStack.length > MAX_UNDO) undoStack.shift();
-      redoStack = [];
-      updateActionButtons();
-    }
-
-    function performUndo() {
-      if (isBusy || undoStack.length === 0) return;
-      redoStack.push(pages.map(p => ({ ...p, selected: false })));
-      pages = undoStack.pop();
-      lastClickedIdx = null;
-      if (pages.length === 0) setSelectMode(false);
-      else renderAll();
-      updateActionButtons();
-    }
-
-    function performRedo() {
-      if (isBusy || redoStack.length === 0) return;
-      undoStack.push(pages.map(p => ({ ...p, selected: false })));
-      pages = redoStack.pop();
-      lastClickedIdx = null;
-      if (pages.length === 0) setSelectMode(false);
-      else renderAll();
-      updateActionButtons();
     }
 
     function syncModeControls() {
@@ -2165,44 +2617,38 @@
       pwByteCounter.classList.toggle('over', bytes > MAX_PASSWORD_BYTES);
     }
 
-    async function readErrorMessage(res) {
-      try {
-        const data = await res.json();
-        return data.message || data.error || `HTTP ${res.status}`;
-      } catch {
-        return `HTTP ${res.status}`;
-      }
-    }
-
+    // --- Encrypted Upload & Unlock Flow (never re-uploads PDF bytes) ---
     function askPdfPassword(message, { errorText = '', queueLabel = '' } = {}) {
       return new Promise(resolve => {
         pwModalMsg.textContent = message;
         pwModalInput.value = '';
         pwModalInput.type = 'password';
+        pwModalEyeBtn.setAttribute('aria-label', 'Show password');
         pwModalError.textContent = errorText;
         pwModalError.classList.toggle('hidden', !errorText);
         pwQueueBadge.textContent = queueLabel;
         pwQueueBadge.classList.toggle('hidden', !queueLabel);
-        pwModal.classList.remove('hidden');
-        document.body.classList.add('modal-open');
-        pwModalInput.focus();
+        showModal(pwModal, pwModalInput);
 
         const cleanup = result => {
-          pwModal.classList.add('hidden');
-          if (previewModal.classList.contains('hidden') && exportModal.classList.contains('hidden') && shortcutsModal.classList.contains('hidden')) {
-            document.body.classList.remove('modal-open');
-          }
           pwSubmitBtn.removeEventListener('click', onSubmit);
           pwCancelBtn.removeEventListener('click', onCancel);
           pwModal.removeEventListener('keydown', onKey);
+          hideModal(pwModal);
           resolve(result);
         };
 
         const onSubmit = () => cleanup(pwModalInput.value);
         const onCancel = () => cleanup(null);
         const onKey = e => {
-          if (e.key === 'Enter' && e.target === pwModalInput) onSubmit();
-          if (e.key === 'Escape') onCancel();
+          trapFocusInModal(e, pwModal);
+          if (e.key === 'Enter' && e.target === pwModalInput) {
+            e.preventDefault();
+            onSubmit();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            onCancel();
+          }
         };
 
         pwSubmitBtn.addEventListener('click', onSubmit);
@@ -2211,40 +2657,61 @@
       });
     }
 
-    async function uploadOnePdf(file) {
-      let password = '';
+    async function unlockPendingPdf(pendingId, name) {
       let errorText = '';
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const headers = {
-          'Content-Type': 'application/pdf',
-          'X-CSRF-Token': CSRF_TOKEN,
-          'X-Filename': encodeURIComponent(file.name),
-          'X-Include-Thumbs': '1',
-        };
-        if (password) headers['X-PDF-Password'] = encodeURIComponent(password);
-
-        const res = await fetch('/upload', {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const entered = await askPdfPassword(
+          `"${name}" is password-protected. Enter the password to unlock it:`,
+          { errorText }
+        );
+        if (entered === null) {
+          await backendDiscardPending(pendingId);
+          return null;
+        }
+        const res = await fetch('/unlock', {
           method: 'POST',
-          headers,
-          body: file,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': CSRF_TOKEN,
+          },
+          body: JSON.stringify({ pendingId, password: entered }),
         });
-
-        disconnectedBanner.classList.add('hidden');
+        markDisconnected(false);
         if (res.ok) return await res.json();
 
         let errData = {};
         try { errData = await res.json(); } catch {}
-        if (res.status === 401 && (errData.error === 'password_required' || errData.error === 'wrong_password')) {
-          errorText = errData.error === 'wrong_password' ? 'Incorrect password. Try again or skip.' : '';
-          const msg = `"${file.name}" is password-protected. Enter the password to unlock it:`;
-          const entered = await askPdfPassword(msg, { errorText });
-          if (entered === null) return null;
-          password = entered;
+        if (res.status === 401 && (errData.error === 'wrong_password' || errData.error === 'password_required')) {
+          errorText = errData.error === 'password_required'
+            ? 'Password cannot be empty.'
+            : 'Incorrect password. Try again or skip.';
           continue;
         }
-        throw new Error(errData.message || errData.error || `Failed to load ${file.name}`);
+        throw new Error(errData.message || errData.error || `Failed to unlock ${name}`);
       }
-      throw new Error(`Too many failed password attempts for ${file.name}.`);
+      await backendDiscardPending(pendingId);
+      throw new Error(`Too many failed password attempts for ${name}.`);
+    }
+
+    async function uploadOnePdf(file) {
+      const res = await fetch('/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/pdf',
+          'X-CSRF-Token': CSRF_TOKEN,
+          'X-Filename': encodeURIComponent(file.name),
+        },
+        body: file,
+      });
+      markDisconnected(false);
+      if (res.ok) return await res.json();
+
+      let errData = {};
+      try { errData = await res.json(); } catch {}
+      if (res.status === 401 && errData.pendingId) {
+        return await unlockPendingPdf(errData.pendingId, errData.name || file.name);
+      }
+      throw new Error(errData.message || errData.error || `Failed to load ${file.name}`);
     }
 
     async function handleFiles(fileList) {
@@ -2264,44 +2731,43 @@
           try {
             const data = await uploadOnePdf(file);
             if (!data) continue;
-            if (!fileColorMap.has(data.fileId)) {
-              fileColorMap.set(data.fileId, nextColorIdx % FILE_COLOR_COUNT);
-              nextColorIdx += 1;
-            }
-            const colorIdx = fileColorMap.get(data.fileId);
-            sources.set(data.fileId, {
+            const colorIdx = nextColorIdx % FILE_COLOR_COUNT;
+            nextColorIdx += 1;
+
+            docs.set(data.fileId, {
               fileId: data.fileId,
               name: data.name,
               colorIdx,
               pageCount: data.pageCount,
+              fileSize: data.fileSize || file.size || 0,
               wasEncrypted: Boolean(data.wasEncrypted),
               hasAcroform: Boolean(data.hasAcroform),
               hasXfa: Boolean(data.hasXfa),
               hasSignatures: Boolean(data.hasSignatures),
-              pages: data.pages || [],
+              hasMetadata: Boolean(data.hasMetadata),
+              hasEmbeddedFiles: Boolean(data.hasEmbeddedFiles),
+              hasJs: Boolean(data.hasJs),
+              hasBookmarks: Boolean(data.hasBookmarks),
+              pages: Array.isArray(data.pages) ? data.pages : [],
             });
-            (data.thumbs || []).forEach((thumb, pageIdx) => {
+
+            for (let pageIdx = 0; pageIdx < data.pageCount; pageIdx++) {
               const pMeta = (data.pages && data.pages[pageIdx]) || {};
               pages.push({
                 uid: nextUid++,
                 fileId: data.fileId,
-                colorIdx,
                 pageIdx,
-                name: data.name,
-                thumb,
                 rotation: 0,
-                selected: false,
                 isBlank: false,
                 widthPt: pMeta.widthPt || 612,
                 heightPt: pMeta.heightPt || 792,
-                hasWidgets: Boolean(pMeta.hasWidgets),
-                hasAnnots: Boolean(pMeta.hasAnnots),
+                selected: false,
               });
-            });
+            }
             loaded += 1;
             renderAll();
           } catch (err) {
-            if (err instanceof TypeError) disconnectedBanner.classList.remove('hidden');
+            if (isNetworkError(err)) markDisconnected(true);
             lastError = err.message || `Error loading ${file.name}`;
           }
         }
@@ -2319,6 +2785,7 @@
       }
     }
 
+    // --- Selection Helpers ---
     function setSelectMode(enabled) {
       selectMode = enabled;
       pageGrid.classList.toggle('select-mode', selectMode);
@@ -2342,9 +2809,6 @@
         if (cards[idx]) cards[idx].classList.toggle('selected', p.selected);
       });
       selectCountLabel.textContent = `${selectedCount} selected`;
-      rotateSelectedBtn.disabled = selectedCount === 0;
-      duplicateSelectedBtn.disabled = selectedCount === 0;
-      deleteSelectedBtn.disabled = selectedCount === 0;
       updateCounts();
       updateActionButtons();
     }
@@ -2355,17 +2819,51 @@
       });
     }
 
+    // --- Edge Auto-Scrolling During Drag ---
+    function stopAutoScroll() {
+      autoScrollSpeed = 0;
+      if (autoScrollRaf !== null) {
+        cancelAnimationFrame(autoScrollRaf);
+        autoScrollRaf = null;
+      }
+    }
+
+    function autoScrollStep() {
+      if (autoScrollSpeed === 0 || dragSrcIdx === null) {
+        autoScrollRaf = null;
+        return;
+      }
+      window.scrollBy(0, autoScrollSpeed);
+      autoScrollRaf = requestAnimationFrame(autoScrollStep);
+    }
+
+    function updateAutoScroll(clientY) {
+      const edge = 80;
+      const vh = window.innerHeight;
+      if (clientY < edge) {
+        autoScrollSpeed = -Math.ceil(((edge - clientY) / edge) * 14);
+      } else if (clientY > vh - edge) {
+        autoScrollSpeed = Math.ceil(((clientY - (vh - edge)) / edge) * 14);
+      } else {
+        autoScrollSpeed = 0;
+      }
+      if (autoScrollSpeed !== 0 && autoScrollRaf === null) {
+        autoScrollRaf = requestAnimationFrame(autoScrollStep);
+      }
+    }
+
+    // --- Rendering ---
     function renderSources() {
       const activeFileIds = new Set(pages.filter(p => !p.isBlank).map(p => p.fileId));
-      const activeSources = Array.from(sources.values()).filter(s => activeFileIds.has(s.fileId));
-      sourcesList.innerHTML = '';
+      const activeSources = Array.from(docs.values()).filter(s => activeFileIds.has(s.fileId));
+      sourcesList.textContent = '';
       sourcesEmpty.classList.toggle('hidden', activeSources.length > 0);
 
       activeSources.forEach(src => {
         const countInGrid = pages.filter(p => !p.isBlank && p.fileId === src.fileId).length;
         const row = document.createElement('div');
         row.className = 'source-row' + (highlightedFileId === src.fileId ? ' active' : '');
-        row.title = `Click to highlight pages from ${src.name}`;
+        row.title = `Click to highlight or select pages from ${src.name}`;
 
         const dot = document.createElement('span');
         dot.className = `dot dot-c${src.colorIdx}`;
@@ -2409,26 +2907,29 @@
         removeBtn.type = 'button';
         removeBtn.className = 'btn-ghost source-remove';
         removeBtn.textContent = '×';
+        removeBtn.disabled = isBusy;
         removeBtn.title = `Remove ${src.name}`;
         removeBtn.setAttribute('aria-label', `Remove all pages from ${src.name}`);
         removeBtn.addEventListener('click', e => {
           e.stopPropagation();
+          if (isBusy) return;
           pushUndo();
           pages = pages.filter(p => p.isBlank || p.fileId !== src.fileId);
           if (highlightedFileId === src.fileId) highlightedFileId = null;
           lastClickedIdx = null;
           renderAll();
-          showToast(`Removed ${src.name}`, { actionLabel: 'Undo', onAction: performUndo });
+          scheduleDeferredDelete(src.fileId, src.name);
         });
 
         row.addEventListener('click', () => {
-          highlightedFileId = highlightedFileId === src.fileId ? null : src.fileId;
+          const filePages = pages.filter(p => !p.isBlank && p.fileId === src.fileId);
           if (selectMode) {
-            const allSelected = pages.filter(p => !p.isBlank && p.fileId === src.fileId).every(p => p.selected);
-            pages.forEach(p => {
-              if (!p.isBlank && p.fileId === src.fileId) p.selected = !allSelected;
-            });
+            const allSelected = filePages.length > 0 && filePages.every(p => p.selected);
+            filePages.forEach(p => { p.selected = !allSelected; });
+            highlightedFileId = allSelected ? null : src.fileId;
             syncSelectionDOM();
+          } else {
+            highlightedFileId = highlightedFileId === src.fileId ? null : src.fileId;
           }
           renderSources();
           pageGrid.querySelectorAll('.card').forEach((card, i) => {
@@ -2442,38 +2943,10 @@
       });
     }
 
-    function applyDynamicRotationScale(img, rotation) {
-      if (rotation !== 90 && rotation !== 270) {
-        img.style.removeProperty('--rot-scale');
-        return;
-      }
-      const nw = img.naturalWidth;
-      const nh = img.naturalHeight;
-      if (!nw || !nh) return;
-      const wrap = img.parentElement;
-      if (!wrap) return;
-      const availW = Math.max(wrap.clientWidth - 16, 1);
-      const availH = Math.max(wrap.clientHeight - 16, 1);
-      const renderedW = Math.min(availW, (availH * nw) / nh);
-      const renderedH = Math.min(availH, (availW * nh) / nw);
-      const scale = Math.min(availW / renderedH, availH / renderedW, 1);
-      img.style.setProperty('--rot-scale', scale.toFixed(3));
-    }
-
-    function makeIconSvg(paths) {
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('viewBox', '0 0 16 16');
-      svg.setAttribute('fill', 'none');
-      svg.setAttribute('stroke', 'currentColor');
-      svg.setAttribute('stroke-width', '1.6');
-      svg.setAttribute('stroke-linecap', 'round');
-      svg.setAttribute('stroke-linejoin', 'round');
-      svg.innerHTML = paths;
-      return svg;
-    }
-
     function renderGrid() {
-      pageGrid.innerHTML = '';
+      thumbObserver.disconnect();
+      pageGrid.textContent = '';
+
       const hasPages = pages.length > 0;
       emptyState.classList.toggle('hidden', hasPages);
       pageGrid.classList.toggle('hidden', !hasPages);
@@ -2485,13 +2958,19 @@
 
       const frag = document.createDocumentFragment();
       pages.forEach((p, idx) => {
+        const docMeta = p.isBlank ? null : docs.get(p.fileId);
+        const docName = docMeta ? docMeta.name : 'Blank Page';
+        const colorIdx = docMeta ? docMeta.colorIdx : -1;
+        const pageMeta = docMeta && docMeta.pages ? (docMeta.pages[p.pageIdx] || {}) : {};
+
         const card = document.createElement('div');
         card.className = 'card'
           + (p.selected ? ' selected' : '')
           + (highlightedFileId && !p.isBlank && p.fileId === highlightedFileId ? ' source-highlight' : '');
         card.draggable = true;
+        card.tabIndex = 0;
 
-        // Top-left check badge
+        // Top-left selection check badge
         const check = document.createElement('span');
         check.className = 'card-check';
         check.appendChild(makeIconSvg('<path d="M3.2 8.2 6.4 11.4 12.8 4.8"/>'));
@@ -2503,39 +2982,47 @@
         const rotBtn = document.createElement('button');
         rotBtn.type = 'button';
         rotBtn.className = 'pill-btn';
+        rotBtn.disabled = isBusy;
         rotBtn.title = 'Rotate 90° CW';
         rotBtn.setAttribute('aria-label', 'Rotate page 90 degrees clockwise');
         rotBtn.appendChild(makeIconSvg('<path d="M13 8a5 5 0 1 1-1.4-3.5L13 6"/><path d="M13 2.5V6H9.5"/>'));
         rotBtn.addEventListener('click', e => {
           e.stopPropagation();
+          if (isBusy) return;
           pushUndo();
           p.rotation = (p.rotation + 90) % 360;
-          if (img) {
-            img.className = `rot-${p.rotation}`;
-            applyDynamicRotationScale(img, p.rotation);
+          if (img && thumbWrap) {
+            setImgRotationVisual(img, p.rotation);
+            thumbWrap.dataset.rotation = String(p.rotation);
+            enqueueThumbLoad(p.fileId, p.pageIdx, p.rotation, img, thumbWrap);
           }
-          renderGrid();
+          renderSources();
+          updateRotationBadge(badges, p.rotation);
         });
 
         const zoomBtn = document.createElement('button');
         zoomBtn.type = 'button';
         zoomBtn.className = 'pill-btn';
+        zoomBtn.disabled = isBusy;
         zoomBtn.title = 'Preview page';
         zoomBtn.setAttribute('aria-label', 'Preview page');
         zoomBtn.appendChild(makeIconSvg('<circle cx="7" cy="7" r="4"/><path d="m10 10 3.2 3.2"/>'));
         zoomBtn.addEventListener('click', e => {
           e.stopPropagation();
+          if (isBusy) return;
           openPreview(idx);
         });
 
         const dupBtn = document.createElement('button');
         dupBtn.type = 'button';
         dupBtn.className = 'pill-btn';
+        dupBtn.disabled = isBusy;
         dupBtn.title = 'Duplicate page';
         dupBtn.setAttribute('aria-label', 'Duplicate page');
         dupBtn.appendChild(makeIconSvg('<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"/><path d="M10.5 5.5V3.8a1 1 0 0 0-1-1H3.8a1 1 0 0 0-1 1v5.7a1 1 0 0 0 1 1h1.7"/>'));
         dupBtn.addEventListener('click', e => {
           e.stopPropagation();
+          if (isBusy) return;
           pushUndo();
           pages.splice(idx + 1, 0, { ...p, uid: nextUid++, selected: false });
           lastClickedIdx = null;
@@ -2545,11 +3032,13 @@
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.className = 'pill-btn del';
+        delBtn.disabled = isBusy;
         delBtn.title = 'Remove page';
         delBtn.setAttribute('aria-label', 'Remove page');
         delBtn.appendChild(makeIconSvg('<path d="M4 4l8 8M12 4l-8 8"/>'));
         delBtn.addEventListener('click', e => {
           e.stopPropagation();
+          if (isBusy) return;
           pushUndo();
           pages.splice(idx, 1);
           lastClickedIdx = null;
@@ -2560,7 +3049,7 @@
         if (p.isBlank) pill.append(dupBtn, delBtn);
         else pill.append(rotBtn, zoomBtn, dupBtn, delBtn);
 
-        // Aspect-safe thumbnail area
+        // Aspect-safe thumbnail area (lazy loaded via IntersectionObserver)
         const thumbWrap = document.createElement('div');
         thumbWrap.className = 'thumb-wrap';
 
@@ -2572,14 +3061,28 @@
           thumbWrap.appendChild(blankArt);
         } else {
           img = document.createElement('img');
-          img.alt = `${p.name} page ${p.pageIdx + 1}`;
-          img.className = `rot-${p.rotation}`;
+          img.alt = `${docName} page ${p.pageIdx + 1}`;
           img.draggable = false;
-          if (p.thumb) {
-            img.src = 'data:image/png;base64,' + p.thumb;
-            img.addEventListener('load', () => applyDynamicRotationScale(img, p.rotation));
+          const exactKey = imgCacheKey(p.fileId, p.pageIdx, p.rotation);
+          const baseKey = imgCacheKey(p.fileId, p.pageIdx, 0);
+          thumbWrap.dataset.fileId = p.fileId;
+          thumbWrap.dataset.pageIdx = String(p.pageIdx);
+          thumbWrap.dataset.rotation = String(p.rotation);
+
+          if (thumbUrlCache.has(exactKey)) {
+            img.src = thumbUrlCache.get(exactKey);
+            img.dataset.renderedRot = String(p.rotation);
+            img.dataset.wantKey = exactKey;
+            img.className = 'rot-0';
           } else {
             thumbWrap.classList.add('is-loading');
+            if (thumbUrlCache.has(baseKey)) {
+              img.src = thumbUrlCache.get(baseKey);
+              img.dataset.renderedRot = '0';
+              img.addEventListener('load', () => setImgRotationVisual(img, p.rotation), { once: true });
+              setImgRotationVisual(img, p.rotation);
+            }
+            thumbObserver.observe(thumbWrap);
           }
           thumbWrap.appendChild(img);
         }
@@ -2596,7 +3099,7 @@
         num.textContent = String(idx + 1);
 
         const dot = document.createElement('span');
-        dot.className = 'dot ' + (p.isBlank ? 'dot-blank' : `dot-c${p.colorIdx}`);
+        dot.className = 'dot ' + (p.isBlank ? 'dot-blank' : `dot-c${colorIdx}`);
 
         const srcText = document.createElement('span');
         srcText.className = 'card-src';
@@ -2604,8 +3107,8 @@
           srcText.textContent = 'Blank';
           srcText.title = `Output page ${idx + 1} — Blank US Letter page`;
         } else {
-          srcText.textContent = `${p.name} #${p.pageIdx + 1}`;
-          srcText.title = `Output page ${idx + 1} — ${p.name} (original page ${p.pageIdx + 1})`;
+          srcText.textContent = `${docName} #${p.pageIdx + 1}`;
+          srcText.title = `Output page ${idx + 1} — ${docName} (original page ${p.pageIdx + 1})`;
         }
 
         metaLeft.append(num, dot, srcText);
@@ -2615,18 +3118,19 @@
         if (p.rotation % 360 !== 0) {
           const b = document.createElement('span');
           b.className = 'mini-glyph';
+          b.dataset.rotBadge = '1';
           b.textContent = 'rot';
           b.title = `Rotated ${p.rotation}°`;
           badges.appendChild(b);
         }
-        if (p.hasWidgets) {
+        if (pageMeta.hasWidgets) {
           const b = document.createElement('span');
           b.className = 'mini-glyph';
           b.textContent = 'form';
           b.title = 'Contains form fields';
           badges.appendChild(b);
         }
-        if (p.hasAnnots) {
+        if (pageMeta.hasAnnots) {
           const b = document.createElement('span');
           b.className = 'mini-glyph';
           b.textContent = 'annot';
@@ -2636,6 +3140,7 @@
 
         footer.append(metaLeft, badges);
 
+        // Card Click (Preview or Selection with Shift range / Ctrl+Cmd additive)
         card.addEventListener('click', e => {
           if (selectMode) {
             if (e.shiftKey && lastClickedIdx !== null && lastClickedIdx < pages.length) {
@@ -2643,17 +3148,34 @@
               const end = Math.max(lastClickedIdx, idx);
               const targetState = !p.selected;
               for (let i = start; i <= end; i++) pages[i].selected = targetState;
+            } else if (e.ctrlKey || e.metaKey) {
+              p.selected = !p.selected;
             } else {
               p.selected = !p.selected;
             }
             lastClickedIdx = idx;
             syncSelectionDOM();
-          } else if (!p.isBlank) {
+          } else if (!p.isBlank && !isBusy) {
             openPreview(idx);
           }
         });
 
+        card.addEventListener('keydown', e => {
+          if (e.target !== card) return;
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            card.click();
+          }
+        });
+
+        // Bulletproof per-card drag handlers with nested dragenter/dragleave counter
+        let cardDragDepth = 0;
+
         card.addEventListener('dragstart', e => {
+          if (isBusy) {
+            e.preventDefault();
+            return;
+          }
           dragSrcIdx = idx;
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('text/plain', String(idx));
@@ -2666,12 +3188,29 @@
 
         card.addEventListener('dragend', () => {
           dragSrcIdx = null;
+          cardDragDepth = 0;
+          stopAutoScroll();
           clearDropIndicators();
         });
 
-        card.addEventListener('dragover', e => {
+        card.addEventListener('dragenter', e => {
+          if (dragSrcIdx === null) return;
           e.preventDefault();
-          if (dragSrcIdx === null || dragSrcIdx === idx) return;
+          cardDragDepth += 1;
+        });
+
+        card.addEventListener('dragover', e => {
+          if (dragSrcIdx === null) return;
+          e.preventDefault();
+          updateAutoScroll(e.clientY);
+
+          const draggingSelectedGroup = Boolean(pages[dragSrcIdx] && pages[dragSrcIdx].selected);
+          // Do NOT show drop indicators on self or on other selected cards during group drag
+          if (dragSrcIdx === idx || (draggingSelectedGroup && p.selected)) {
+            card.classList.remove('drop-before', 'drop-after');
+            return;
+          }
+
           e.dataTransfer.dropEffect = 'move';
           const rect = card.getBoundingClientRect();
           const after = e.clientX > rect.left + rect.width / 2;
@@ -2683,19 +3222,26 @@
         });
 
         card.addEventListener('dragleave', () => {
-          card.classList.remove('drop-before', 'drop-after');
+          if (dragSrcIdx === null) return;
+          cardDragDepth = Math.max(0, cardDragDepth - 1);
+          if (cardDragDepth === 0) {
+            card.classList.remove('drop-before', 'drop-after');
+          }
         });
 
         card.addEventListener('drop', e => {
+          if (dragSrcIdx === null) return;
           e.preventDefault();
           e.stopPropagation();
           const srcIdx = dragSrcIdx;
           const rect = card.getBoundingClientRect();
           const insertAfter = e.clientX > rect.left + rect.width / 2;
           dragSrcIdx = null;
+          cardDragDepth = 0;
+          stopAutoScroll();
           clearDropIndicators();
 
-          if (srcIdx === null || srcIdx === idx) return;
+          if (srcIdx === idx) return;
           const draggedPage = pages[srcIdx];
           if (!draggedPage) return;
 
@@ -2730,6 +3276,22 @@
       syncSelectionDOM();
     }
 
+    function updateRotationBadge(badgesEl, rotation) {
+      const existing = badgesEl.querySelector('[data-rot-badge="1"]');
+      if (rotation % 360 === 0) {
+        if (existing) existing.remove();
+      } else if (existing) {
+        existing.title = `Rotated ${rotation}°`;
+      } else {
+        const b = document.createElement('span');
+        b.className = 'mini-glyph';
+        b.dataset.rotBadge = '1';
+        b.textContent = 'rot';
+        b.title = `Rotated ${rotation}°`;
+        badgesEl.prepend(b);
+      }
+    }
+
     function renderAll() {
       renderGrid();
       renderSources();
@@ -2737,6 +3299,7 @@
       updateActionButtons();
     }
 
+    // --- Preview Modal (Binary Blob URL + AbortController + Adjacent Prefetch) ---
     function applyZoomClass() {
       const level = ZOOM_LEVELS[zoomLevelIdx];
       previewImg.classList.remove('zoom-100', 'zoom-200');
@@ -2752,61 +3315,147 @@
     }
 
     function formatPreviewMeta(idx, p) {
-      const parts = [`Page ${idx + 1} of ${pages.length}`, `${p.name} #${p.pageIdx + 1}`];
+      const docMeta = docs.get(p.fileId);
+      const docName = docMeta ? docMeta.name : 'Document';
+      const pageMeta = docMeta && docMeta.pages ? (docMeta.pages[p.pageIdx] || {}) : {};
+      const parts = [`Page ${idx + 1} of ${pages.length}`, `${docName} #${p.pageIdx + 1}`];
       const w = (p.rotation === 90 || p.rotation === 270) ? (p.heightPt || 792) : (p.widthPt || 612);
       const h = (p.rotation === 90 || p.rotation === 270) ? (p.widthPt || 612) : (p.heightPt || 792);
       parts.push(`${ptToIn(w)} × ${ptToIn(h)} in`);
-      if (p.hasWidgets) parts.push('forms');
-      if (p.hasAnnots) parts.push('comments');
+      if (pageMeta.hasWidgets) parts.push('forms');
+      if (pageMeta.hasAnnots) parts.push('comments');
       return parts.join(' · ');
+    }
+
+    function fetchPreviewBlobUrl(fileId, pageIdx, rotation, signal = null) {
+      const key = imgCacheKey(fileId, pageIdx, rotation);
+      if (previewUrlCache.has(key)) {
+        const url = previewUrlCache.get(key);
+        previewUrlCache.delete(key);
+        previewUrlCache.set(key, url); // LRU bump
+        return Promise.resolve(url);
+      }
+      if (!signal && previewInFlight.has(key)) {
+        return previewInFlight.get(key);
+      }
+      const promise = (async () => {
+        try {
+          const res = await fetch('/preview', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': CSRF_TOKEN,
+            },
+            body: JSON.stringify({ fileId, pageIdx, rot: rotation % 360, maxDim: PREVIEW_MAX_DIM }),
+            signal: signal || undefined,
+          });
+          markDisconnected(false);
+          if (!res.ok) throw new Error(await readErrorMessage(res));
+          const blob = await res.blob();
+          if (!docs.has(fileId)) return null;
+          const url = URL.createObjectURL(blob);
+          cachePreviewUrl(key, url);
+          return url;
+        } finally {
+          previewInFlight.delete(key);
+        }
+      })();
+      if (!signal) previewInFlight.set(key, promise);
+      return promise;
+    }
+
+    function prefetchAdjacentPreviews(idx) {
+      for (const adj of [idx - 1, idx + 1]) {
+        if (adj < 0 || adj >= pages.length) continue;
+        const ap = pages[adj];
+        if (!ap || ap.isBlank) continue;
+        const key = imgCacheKey(ap.fileId, ap.pageIdx, ap.rotation);
+        if (previewUrlCache.has(key) || previewInFlight.has(key)) continue;
+        fetchPreviewBlobUrl(ap.fileId, ap.pageIdx, ap.rotation).catch(() => {});
+      }
     }
 
     async function openPreview(idx) {
       if (idx < 0 || idx >= pages.length) return;
       const p = pages[idx];
       if (!p || p.isBlank) return;
+
+      if (previewAbortCtrl) {
+        previewAbortCtrl.abort();
+        previewAbortCtrl = null;
+      }
+
       currentPreviewIdx = idx;
       const reqId = ++previewRequestSeq;
+      const key = imgCacheKey(p.fileId, p.pageIdx, p.rotation);
 
       previewTitle.textContent = `Loading ${formatPreviewMeta(idx, p)}…`;
-      if (p.thumb) previewImg.src = 'data:image/png;base64,' + p.thumb;
-      applyZoomClass();
-      prevPageBtn.disabled = idx === 0;
-      nextPageBtn.disabled = idx === pages.length - 1;
-      previewModal.classList.remove('hidden');
-      document.body.classList.add('modal-open');
+      const thumbFallback = thumbUrlCache.get(key) || thumbUrlCache.get(imgCacheKey(p.fileId, p.pageIdx, 0));
+      if (previewUrlCache.has(key)) {
+        previewImg.src = previewUrlCache.get(key);
+      } else if (thumbFallback) {
+        previewImg.src = thumbFallback;
+      } else {
+        previewImg.removeAttribute('src');
+      }
 
+      applyZoomClass();
+      prevPageBtn.disabled = !hasNonBlankPage(idx, -1);
+      nextPageBtn.disabled = !hasNonBlankPage(idx, 1);
+      showModal(previewModal, closeModalBtn);
+
+      if (previewUrlCache.has(key)) {
+        previewTitle.textContent = formatPreviewMeta(idx, p);
+        prefetchAdjacentPreviews(idx);
+        return;
+      }
+
+      const ctrl = new AbortController();
+      previewAbortCtrl = ctrl;
       try {
-        const res = await fetch('/preview', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': CSRF_TOKEN,
-          },
-          body: JSON.stringify({ fileId: p.fileId, pageIdx: p.pageIdx, rotation: p.rotation, encoding: 'base64' }),
-        });
-        disconnectedBanner.classList.add('hidden');
-        if (!res.ok) throw new Error(await readErrorMessage(res));
-        const data = await res.json();
-        if (reqId === previewRequestSeq && !previewModal.classList.contains('hidden')) {
-          previewImg.src = 'data:image/png;base64,' + data.image;
+        const url = await fetchPreviewBlobUrl(p.fileId, p.pageIdx, p.rotation, ctrl.signal);
+        if (reqId === previewRequestSeq && url && !previewModal.classList.contains('hidden')) {
+          previewImg.src = url;
           applyZoomClass();
           previewTitle.textContent = formatPreviewMeta(idx, p);
+          prefetchAdjacentPreviews(idx);
         }
       } catch (err) {
-        if (err instanceof TypeError) disconnectedBanner.classList.remove('hidden');
+        if (err && err.name === 'AbortError') return;
+        if (isNetworkError(err)) markDisconnected(true);
         if (reqId === previewRequestSeq) {
           previewTitle.textContent = `Preview failed: ${err.message}`;
         }
+      } finally {
+        if (previewAbortCtrl === ctrl) previewAbortCtrl = null;
       }
+    }
+
+    function hasNonBlankPage(fromIdx, step) {
+      let i = fromIdx + step;
+      while (i >= 0 && i < pages.length) {
+        if (!pages[i].isBlank) return true;
+        i += step;
+      }
+      return false;
+    }
+
+    function findAdjacentNonBlank(fromIdx, step) {
+      let i = fromIdx + step;
+      while (i >= 0 && i < pages.length) {
+        if (!pages[i].isBlank) return i;
+        i += step;
+      }
+      return -1;
     }
 
     function closePreview() {
       previewRequestSeq += 1;
-      previewModal.classList.add('hidden');
-      if (pwModal.classList.contains('hidden') && exportModal.classList.contains('hidden') && shortcutsModal.classList.contains('hidden')) {
-        document.body.classList.remove('modal-open');
+      if (previewAbortCtrl) {
+        previewAbortCtrl.abort();
+        previewAbortCtrl = null;
       }
+      hideModal(previewModal);
     }
 
     function setDrawerOpen(open) {
@@ -2815,9 +3464,146 @@
       inspectorToggleBtn.setAttribute('aria-expanded', String(open));
     }
 
-    // --- Export Helper (uses Phase 1 /merge for now; Phase 3 swaps to /export/start job polling) ---
+    // --- Async Export Job Flow (/export/start -> /export/status -> /export/download / /export/cancel) ---
+    function stopExportPolling() {
+      if (activeExportPollTimer !== null) {
+        clearTimeout(activeExportPollTimer);
+        activeExportPollTimer = null;
+      }
+    }
+
+    function resetExportModalUI(totalPages, modeLabel) {
+      exportModalTitle.textContent = 'Exporting PDF…';
+      exportModalStatus.textContent = `${modeLabel}…`;
+      exportProgressFill.style.width = '0%';
+      exportProgressBar.setAttribute('aria-valuenow', '0');
+      exportProgressPages.textContent = `0 / ${totalPages}`;
+      exportProgressPct.textContent = '0%';
+      exportWarningsList.textContent = '';
+      exportWarningsBanner.classList.add('hidden');
+      exportCancelBtn.disabled = false;
+      exportCancelBtn.classList.remove('hidden');
+      exportCloseBtn.classList.add('hidden');
+    }
+
+    function showExportWarnings(warnings) {
+      exportWarningsList.textContent = '';
+      if (!Array.isArray(warnings) || warnings.length === 0) {
+        exportWarningsBanner.classList.add('hidden');
+        return;
+      }
+      warnings.forEach(msg => {
+        const li = document.createElement('li');
+        li.textContent = String(msg);
+        exportWarningsList.appendChild(li);
+      });
+      exportWarningsBanner.classList.remove('hidden');
+    }
+
+    async function downloadExportJob(jobId, fallbackName) {
+      const res = await fetch('/export/download', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': CSRF_TOKEN,
+        },
+        body: JSON.stringify({ jobId }),
+      });
+      markDisconnected(false);
+      if (!res.ok) throw new Error(await readErrorMessage(res));
+      const dlName = parseContentDispositionFilename(res.headers.get('Content-Disposition'), fallbackName);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = dlName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return { dlName, size: blob.size };
+    }
+
+    async function pollExportJob(jobId, fallbackName, modeLabel) {
+      if (activeExportJobId !== jobId) return;
+      try {
+        const res = await fetch(`/export/status?jobId=${encodeURIComponent(jobId)}`, {
+          method: 'GET',
+          headers: { 'X-CSRF-Token': CSRF_TOKEN },
+        });
+        markDisconnected(false);
+        if (!res.ok) throw new Error(await readErrorMessage(res));
+        const st = await res.json();
+
+        const pct = Math.max(0, Math.min(100, Number(st.percent) || 0));
+        const cur = Number(st.currentPage) || 0;
+        const total = Number(st.totalPages) || 0;
+        exportProgressFill.style.width = `${pct}%`;
+        exportProgressBar.setAttribute('aria-valuenow', String(pct));
+        exportProgressPages.textContent = `${cur} / ${total}`;
+        exportProgressPct.textContent = `${pct}%`;
+
+        if (st.state === 'running') {
+          exportModalStatus.textContent = activeExportCancelRequested
+            ? 'Cancelling export…'
+            : `${modeLabel} page ${Math.min(cur + 1, total)} of ${total}…`;
+          activeExportPollTimer = setTimeout(() => pollExportJob(jobId, fallbackName, modeLabel), EXPORT_POLL_MS);
+          return;
+        }
+
+        stopExportPolling();
+        activeExportJobId = null;
+        setBusy(false);
+
+        if (st.state === 'cancelled') {
+          hideModal(exportModal);
+          showToast('Export cancelled.');
+          return;
+        }
+
+        if (st.state === 'error') {
+          exportModalTitle.textContent = 'Export Failed';
+          exportModalStatus.textContent = st.error || 'An error occurred while exporting.';
+          exportCancelBtn.classList.add('hidden');
+          exportCloseBtn.classList.remove('hidden');
+          exportCloseBtn.focus();
+          return;
+        }
+
+        if (st.state === 'done') {
+          exportModalStatus.textContent = 'Downloading PDF…';
+          const { dlName, size } = await downloadExportJob(jobId, st.filename || fallbackName);
+          postExportLine.textContent = `Saved ${dlName} · ${formatBytes(size)}`;
+          const warnings = Array.isArray(st.warnings) ? st.warnings : [];
+          if (warnings.length > 0) {
+            exportModalTitle.textContent = 'Export Complete with Notes';
+            exportModalStatus.textContent = `Saved ${dlName} · ${formatBytes(size)}`;
+            showExportWarnings(warnings);
+            exportCancelBtn.classList.add('hidden');
+            exportCloseBtn.classList.remove('hidden');
+            exportCloseBtn.focus();
+          } else {
+            hideModal(exportModal);
+            showToast(`Saved ${dlName} (${formatBytes(size)})`);
+          }
+        }
+      } catch (err) {
+        stopExportPolling();
+        activeExportJobId = null;
+        setBusy(false);
+        if (isNetworkError(err)) markDisconnected(true);
+        exportModalTitle.textContent = 'Export Failed';
+        exportModalStatus.textContent = err.message || 'Unable to reach local server.';
+        exportCancelBtn.classList.add('hidden');
+        exportCloseBtn.classList.remove('hidden');
+        exportCloseBtn.focus();
+      }
+    }
+
     async function runExport(targetPages) {
       if (isBusy || targetPages.length === 0) return;
+
+      // Flush any deferred deletes that are no longer needed before starting export
       if (encryptCheck.checked) {
         if (!passwordInput.value) {
           showToast('Enter a password or uncheck Encrypt.', { tone: 'error' });
@@ -2835,10 +3621,19 @@
       const outName = sanitizeFilename(fileNameInput.value);
       const mode = formMode.value;
       const dpi = Number(dpiSelect.value);
+      const modeLabel = mode === 'raster'
+        ? `Rasterizing (${dpi} DPI)`
+        : mode === 'bake'
+          ? 'Flattening'
+          : 'Merging';
 
       setBusy(true);
+      activeExportCancelRequested = false;
+      resetExportModalUI(targetPages.length, modeLabel);
+      showModal(exportModal, exportCancelBtn);
+
       try {
-        const res = await fetch('/merge', {
+        const res = await fetch('/export/start', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -2861,24 +3656,17 @@
             outputFilename: outName,
           }),
         });
-        disconnectedBanner.classList.add('hidden');
+        markDisconnected(false);
         if (!res.ok) throw new Error(await readErrorMessage(res));
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = outName;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        postExportLine.textContent = `Saved ${outName} · ${formatBytes(blob.size)}`;
-        showToast(`Saved ${outName} (${formatBytes(blob.size)})`);
+        const data = await res.json();
+        activeExportJobId = data.jobId;
+        pollExportJob(data.jobId, outName, modeLabel);
       } catch (err) {
-        if (err instanceof TypeError) disconnectedBanner.classList.remove('hidden');
-        showToast(`Export failed: ${err.message}`, { tone: 'error', duration: 6000 });
-      } finally {
+        activeExportJobId = null;
         setBusy(false);
+        if (isNetworkError(err)) markDisconnected(true);
+        hideModal(exportModal);
+        showToast(`Export failed: ${err.message}`, { tone: 'error', duration: 6000 });
       }
     }
 
@@ -2893,7 +3681,7 @@
     });
     fileInput.addEventListener('change', e => handleFiles(e.target.files));
 
-    // Full-window drag-and-drop overlay for OS files
+    // Full-window drag-and-drop overlay for OS files (flicker-free depth counter)
     function isFileDrag(e) {
       return e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
     }
@@ -2927,6 +3715,11 @@
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
         handleFiles(e.dataTransfer.files);
       }
+    });
+
+    window.addEventListener('beforeunload', () => {
+      revokeAllThumbUrls();
+      revokeAllPreviewUrls();
     });
 
     window.addEventListener('beforeunload', e => {
@@ -3000,7 +3793,7 @@
       syncSelectionDOM();
     });
     rotateSelectedBtn.addEventListener('click', () => {
-      if (!pages.some(p => p.selected)) return;
+      if (isBusy || !pages.some(p => p.selected)) return;
       pushUndo();
       pages.forEach(p => {
         if (p.selected && !p.isBlank) p.rotation = (p.rotation + 90) % 360;
@@ -3008,7 +3801,7 @@
       renderAll();
     });
     duplicateSelectedBtn.addEventListener('click', () => {
-      if (!pages.some(p => p.selected)) return;
+      if (isBusy || !pages.some(p => p.selected)) return;
       pushUndo();
       const nextPages = [];
       pages.forEach(p => {
@@ -3020,6 +3813,7 @@
       renderAll();
     });
     deleteSelectedBtn.addEventListener('click', () => {
+      if (isBusy) return;
       const count = pages.filter(p => p.selected).length;
       if (count === 0) return;
       pushUndo();
@@ -3030,7 +3824,7 @@
     });
 
     reverseBtn.addEventListener('click', () => {
-      if (pages.length < 2) return;
+      if (isBusy || pages.length < 2) return;
       pushUndo();
       pages.reverse();
       renderAll();
@@ -3038,11 +3832,11 @@
     });
 
     sortAZBtn.addEventListener('click', () => {
-      if (pages.length < 2) return;
+      if (isBusy || pages.length < 2) return;
       pushUndo();
       pages.sort((a, b) => {
-        const na = a.isBlank ? '\uffff' : a.name.toLowerCase();
-        const nb = b.isBlank ? '\uffff' : b.name.toLowerCase();
+        const na = a.isBlank ? '\uffff' : ((docs.get(a.fileId)?.name || '').toLowerCase());
+        const nb = b.isBlank ? '\uffff' : ((docs.get(b.fileId)?.name || '').toLowerCase());
         if (na !== nb) return na.localeCompare(nb);
         return (a.pageIdx || 0) - (b.pageIdx || 0);
       });
@@ -3051,19 +3845,17 @@
     });
 
     addBlankBtn.addEventListener('click', () => {
+      if (isBusy) return;
       pushUndo();
       pages.push({
         uid: nextUid++,
         fileId: '__blank__',
-        colorIdx: -1,
         pageIdx: 0,
-        name: 'Blank Page',
-        thumb: null,
         rotation: 0,
-        selected: false,
         isBlank: true,
         widthPt: 612,
         heightPt: 792,
+        selected: false,
       });
       renderAll();
       showToast('Added blank page', { actionLabel: 'Undo', onAction: performUndo });
@@ -3072,53 +3864,99 @@
     undoBtn.addEventListener('click', performUndo);
     redoBtn.addEventListener('click', performRedo);
 
-    clearBtn.addEventListener('click', async () => {
+    clearBtn.addEventListener('click', () => {
       if (isBusy || pages.length === 0) return;
-      const snapshotPages = pages.map(p => ({ ...p, selected: false }));
-      const snapshotSources = new Map(sources);
-      setBusy(true);
-      try {
-        await fetch('/clear', {
-          method: 'POST',
-          headers: { 'X-CSRF-Token': CSRF_TOKEN },
-        });
-      } catch {
-        // Ignore network errors while clearing client state
-      } finally {
-        pages = [];
-        sources.clear();
-        undoStack = [];
-        redoStack = [];
-        fileColorMap.clear();
-        highlightedFileId = null;
-        nextColorIdx = 0;
-        lastClickedIdx = null;
-        fileInput.value = '';
-        postExportLine.textContent = '';
-        setBusy(false);
-        setSelectMode(false);
-        renderAll();
-        showToast(`Cleared ${snapshotPages.length} page${snapshotPages.length === 1 ? '' : 's'} from ${snapshotSources.size} file${snapshotSources.size === 1 ? '' : 's'}`);
+      if (deferredClear) {
+        clearTimeout(deferredClear.timerId);
+        deferredClear = null;
       }
+      const pagesSnapshot = snapshotPages();
+      const docsSnapshot = new Map(docs);
+      const fileIds = Array.from(docs.keys());
+      const undoSnapshot = undoStack.slice();
+      const redoSnapshot = redoStack.slice();
+      const nextColorIdxSnapshot = nextColorIdx;
+
+      pages = [];
+      docs.clear();
+      undoStack = [];
+      redoStack = [];
+      highlightedFileId = null;
+      lastClickedIdx = null;
+      fileInput.value = '';
+      postExportLine.textContent = '';
+      setSelectMode(false);
+      renderAll();
+
+      const timerId = setTimeout(() => { finalizeDeferredClear(); }, DEFERRED_DELETE_MS);
+      deferredClear = { timerId, fileIds };
+
+      showToast(
+        `Cleared ${pagesSnapshot.length} page${pagesSnapshot.length === 1 ? '' : 's'} from ${docsSnapshot.size} file${docsSnapshot.size === 1 ? '' : 's'}`,
+        {
+          duration: DEFERRED_DELETE_MS,
+          actionLabel: 'Undo',
+          onAction: () => {
+            if (!deferredClear || deferredClear.timerId !== timerId) return;
+            clearTimeout(timerId);
+            deferredClear = null;
+            // Restore previous docs & pages without clobbering any newly uploaded docs
+            for (const [fid, meta] of docsSnapshot.entries()) {
+              if (!docs.has(fid)) docs.set(fid, meta);
+            }
+            pages = pagesSnapshot.concat(pages);
+            undoStack = undoSnapshot;
+            redoStack = redoSnapshot;
+            nextColorIdx = Math.max(nextColorIdx, nextColorIdxSnapshot);
+            renderAll();
+          },
+        }
+      );
     });
 
     mergeBtn.addEventListener('click', () => runExport(pages));
     exportSelectedBtn.addEventListener('click', () => runExport(pages.filter(p => p.selected)));
 
+    exportCancelBtn.addEventListener('click', async () => {
+      if (!activeExportJobId) return;
+      activeExportCancelRequested = true;
+      exportCancelBtn.disabled = true;
+      exportModalStatus.textContent = 'Cancelling export…';
+      try {
+        await fetch('/export/cancel', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': CSRF_TOKEN,
+          },
+          body: JSON.stringify({ jobId: activeExportJobId }),
+        });
+      } catch (err) {
+        if (isNetworkError(err)) markDisconnected(true);
+      }
+    });
+
+    exportCloseBtn.addEventListener('click', () => hideModal(exportModal));
+    exportModal.addEventListener('keydown', e => {
+      trapFocusInModal(e, exportModal);
+      if (e.key === 'Escape' && !activeExportJobId) {
+        e.preventDefault();
+        hideModal(exportModal);
+      }
+    });
+
     // Preview Modal Controls
     prevPageBtn.addEventListener('click', () => {
-      let i = currentPreviewIdx - 1;
-      while (i >= 0 && pages[i].isBlank) i -= 1;
+      const i = findAdjacentNonBlank(currentPreviewIdx, -1);
       if (i >= 0) openPreview(i);
     });
     nextPageBtn.addEventListener('click', () => {
-      let i = currentPreviewIdx + 1;
-      while (i < pages.length && pages[i].isBlank) i += 1;
-      if (i < pages.length) openPreview(i);
+      const i = findAdjacentNonBlank(currentPreviewIdx, 1);
+      if (i >= 0) openPreview(i);
     });
     rotatePreviewCcwBtn.addEventListener('click', () => {
       const p = pages[currentPreviewIdx];
-      if (!p || p.isBlank) return;
+      if (!p || p.isBlank || isBusy) return;
       pushUndo();
       p.rotation = (p.rotation + 270) % 360;
       renderAll();
@@ -3126,14 +3964,14 @@
     });
     rotatePreviewBtn.addEventListener('click', () => {
       const p = pages[currentPreviewIdx];
-      if (!p || p.isBlank) return;
+      if (!p || p.isBlank || isBusy) return;
       pushUndo();
       p.rotation = (p.rotation + 90) % 360;
       renderAll();
       openPreview(currentPreviewIdx);
     });
     deletePreviewBtn.addEventListener('click', () => {
-      if (currentPreviewIdx < 0 || currentPreviewIdx >= pages.length) return;
+      if (isBusy || currentPreviewIdx < 0 || currentPreviewIdx >= pages.length) return;
       pushUndo();
       pages.splice(currentPreviewIdx, 1);
       renderAll();
@@ -3142,8 +3980,13 @@
         closePreview();
       } else {
         const nextIdx = Math.min(currentPreviewIdx, pages.length - 1);
-        if (pages[nextIdx].isBlank) closePreview();
-        else openPreview(nextIdx);
+        if (!pages[nextIdx].isBlank) openPreview(nextIdx);
+        else {
+          const adj = findAdjacentNonBlank(nextIdx, 1);
+          const adjPrev = adj >= 0 ? adj : findAdjacentNonBlank(nextIdx, -1);
+          if (adjPrev >= 0) openPreview(adjPrev);
+          else closePreview();
+        }
       }
     });
     zoomToggleBtn.addEventListener('click', () => {
@@ -3154,31 +3997,23 @@
     previewModal.addEventListener('click', e => {
       if (e.target === previewModal) closePreview();
     });
+    previewModal.addEventListener('keydown', e => trapFocusInModal(e, previewModal));
 
     // Shortcuts Modal
     function openShortcuts() {
-      shortcutsModal.classList.remove('hidden');
-      document.body.classList.add('modal-open');
+      showModal(shortcutsModal, shortcutsCloseBtn);
     }
     function closeShortcuts() {
-      shortcutsModal.classList.add('hidden');
-      if (previewModal.classList.contains('hidden') && pwModal.classList.contains('hidden') && exportModal.classList.contains('hidden')) {
-        document.body.classList.remove('modal-open');
-      }
+      hideModal(shortcutsModal);
     }
     shortcutsBtn.addEventListener('click', openShortcuts);
     shortcutsCloseBtn.addEventListener('click', closeShortcuts);
     shortcutsModal.addEventListener('click', e => {
       if (e.target === shortcutsModal) closeShortcuts();
     });
+    shortcutsModal.addEventListener('keydown', e => trapFocusInModal(e, shortcutsModal));
 
     dismissWarningsBtn.addEventListener('click', () => exportWarningsBanner.classList.add('hidden'));
-    exportCloseBtn.addEventListener('click', () => {
-      exportModal.classList.add('hidden');
-      if (previewModal.classList.contains('hidden') && pwModal.classList.contains('hidden') && shortcutsModal.classList.contains('hidden')) {
-        document.body.classList.remove('modal-open');
-      }
-    });
 
     // Global Keyboard Shortcuts
     document.addEventListener('keydown', e => {
@@ -3186,6 +4021,7 @@
       const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
       if (!pwModal.classList.contains('hidden')) return;
+      if (!exportModal.classList.contains('hidden')) return;
 
       if (!shortcutsModal.classList.contains('hidden')) {
         if (e.key === 'Escape' || e.key === '?') {
@@ -3208,6 +4044,9 @@
         } else if (e.key.toLowerCase() === 'r' && !inField) {
           e.preventDefault();
           rotatePreviewBtn.click();
+        } else if ((e.key === 'Delete' || e.key === 'Backspace') && !inField) {
+          e.preventDefault();
+          deletePreviewBtn.click();
         }
         return;
       }
@@ -3218,6 +4057,9 @@
         e.preventDefault();
         openShortcuts();
       } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        performRedo();
+      } else if (e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         performRedo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
