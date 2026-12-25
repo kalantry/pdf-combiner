@@ -1,627 +1,514 @@
-from __future__ import annotations
-
 import base64
-import contextlib
-import hmac
+import io
 import json
-import os
-import re
 import secrets
-import sys
-import threading
-import urllib.parse
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import pymupdf
 
-BASE_DIR = Path(__file__).resolve().parent
-INDEX_PATH = BASE_DIR / "index.html"
+HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Local Python PDF Studio</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #334155; padding-bottom: 16px; }
+    h1 { font-size: 1.4rem; margin: 0; }
+    .badge { background: #065f46; color: #6ee7b7; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+    .dropzone { border: 2px dashed #475569; border-radius: 12px; padding: 26px; text-align: center; background: #1e293b; cursor: pointer; }
+    .dropzone:hover, .dropzone.dragover { border-color: #38bdf8; background: #1e3a5f; }
+    .controls { display: flex; gap: 14px; align-items: center; margin: 16px 0; flex-wrap: wrap; }
+    .export-bar { display: flex; gap: 12px; align-items: center; background: #1e293b; border: 1px solid #334155; padding: 12px 16px; border-radius: 10px; margin: 16px 0; flex-wrap: wrap; }
+    .bulk-bar { display: flex; gap: 10px; align-items: center; background: #1e293b; border: 1px solid #334155; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .bulk-bar.hidden { display: none; }
+    button { background: #2563eb; color: white; border: none; padding: 9px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.88rem; }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #475569; cursor: not-allowed; }
+    button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+    button.active-mode { background: #0284c7; box-shadow: 0 0 0 2px #38bdf8; }
+    button.danger { background: #dc2626; }
+    button.danger:hover { background: #b91c1c; }
+    label { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; cursor: pointer; }
+    select, input[type="text"], input[type="password"] {
+      background: #0f172a; color: #f8fafc; border: 1px solid #475569;
+      padding: 7px 10px; border-radius: 6px; font-size: 0.85rem;
+    }
+    input[type="text"]:focus, input[type="password"]:focus { outline: none; border-color: #38bdf8; }
+    select:disabled, input:disabled { opacity: 0.5; cursor: not-allowed; }
 
-DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8765
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 16px; margin-top: 12px; }
+    .card { background: #1e293b; border: 2px solid #334155; border-radius: 8px; padding: 10px; text-align: center; cursor: grab; position: relative; user-select: none; transition: border-color 0.15s, transform 0.1s; }
+    .card.selected { border-color: #38bdf8; background: #172e4d; box-shadow: 0 0 0 1px #38bdf8; }
+    .card.dragging { opacity: 0.4; border: 2px dashed #38bdf8; }
+    .card img { width: 100%; height: auto; border-radius: 4px; background: white; display: block; margin-bottom: 8px; cursor: zoom-in; pointer-events: auto; }
+    .select-mode .card img { cursor: pointer; }
+    .card-info { font-size: 0.75rem; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sel-badge { position: absolute; top: 6px; left: 6px; background: #0284c7; color: white; border-radius: 6px; padding: 2px 7px; font-size: 0.72rem; font-weight: 700; display: none; }
+    .card.selected .sel-badge { display: block; }
+    .del-btn { position: absolute; top: 6px; right: 6px; background: #ef4444; color: white; border: none; border-radius: 50%; width: 22px; height: 22px; font-size: 12px; cursor: pointer; padding: 0; z-index: 2; }
 
-ALLOWED_DPIS = {150, 300, 600, 1200}
-MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB per uploaded PDF
-MAX_JSON_BYTES = 2 * 1024 * 1024      # 2 MB per JSON control request
-MAX_SESSION_BYTES = 500 * 1024 * 1024 # 500 MB cached PDFs per session
-MAX_PIXELS = 180_000_000              # Guard against poster-size OOM at high DPI
-MAX_PASSWORD_BYTES = 127              # PDF AES-256 (R5/R6) max password length
-THUMB_MAX_DIM = 320
-PREVIEW_MAX_DIM = 1400
+    /* Full-page Preview Modal */
+    .modal { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.88); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; padding: 20px; }
+    .modal.hidden { display: none; }
+    .modal-header { display: flex; align-items: center; gap: 14px; background: #1e293b; padding: 10px 18px; border-radius: 10px; margin-bottom: 12px; border: 1px solid #334155; }
+    .modal-body { max-width: 92vw; max-height: 82vh; overflow: auto; background: #1e293b; padding: 12px; border-radius: 10px; border: 1px solid #334155; }
+    .modal-body img { display: block; max-width: 100%; height: auto; background: white; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Local PDF Combiner & Page Organizer</h1>
+      <span class="badge">100% Localhost • Zero External Requests</span>
+    </header>
 
-SESSION_TOKEN = secrets.token_urlsafe(32)
+    <div class="dropzone" id="dropzone">
+      <p><strong>Click to select PDFs</strong> or drag and drop multiple files here</p>
+      <p style="font-size: 0.85rem; color: #94a3b8;">Click a page to preview • Toggle "Select Pages" to bulk-delete or drag multiple pages together</p>
+      <input type="file" id="fileInput" accept=".pdf,application/pdf" multiple hidden>
+    </div>
 
+    <div class="controls">
+      <label><input type="checkbox" id="flattenForms"> Flatten into static image (locks forms/comments)</label>
+      <label>
+        Burn DPI:
+        <select id="dpiSelect" disabled>
+          <option value="300" selected>300 DPI (Standard - Recommended)</option>
+          <option value="600">600 DPI (High / Slower)</option>
+          <option value="1200">1200 DPI (Ultra / Large File)</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="stripMeta" checked> Strip hidden metadata</label>
+    </div>
 
-class ApiError(Exception):
-    """Structured error returned to the browser as JSON."""
+    <div class="export-bar">
+      <label>
+        Filename:
+        <input type="text" id="fileNameInput" value="combined.pdf" placeholder="combined.pdf" style="width: 190px;">
+      </label>
+      <label>
+        <input type="checkbox" id="encryptCheck"> Encrypt (AES-256)
+      </label>
+      <input type="password" id="passwordInput" maxlength="40" placeholder="Max 40 chars..." disabled style="width: 180px;">
+      <button id="togglePwBtn" type="button" class="secondary" disabled style="padding: 7px 10px; font-size: 0.8rem;">Show</button>
 
-    def __init__(self, status: int, code: str, message: str):
-        super().__init__(message)
-        self.status = status
-        self.code = code
-        self.message = message
+      <div style="margin-left: auto; display: flex; gap: 10px; align-items: center;">
+        <span id="status" style="font-size: 0.9rem; color: #38bdf8;"></span>
+        <button id="clearBtn" class="secondary" disabled>Clear All</button>
+        <button id="mergeBtn" disabled>Export Combined PDF</button>
+      </div>
+    </div>
 
+    <div class="bulk-bar hidden" id="bulkBar">
+      <button id="selectModeBtn" type="button" class="secondary" style="padding: 6px 14px; font-size: 0.84rem;">Select Pages: OFF</button>
+      <button id="selectAllBtn" type="button" class="secondary hidden" style="padding: 6px 12px; font-size: 0.82rem;">Select All</button>
+      <button id="deselectAllBtn" type="button" class="secondary hidden" style="padding: 6px 12px; font-size: 0.82rem;">Clear Selection</button>
+      <button id="deleteSelectedBtn" type="button" class="danger hidden" disabled style="padding: 6px 12px; font-size: 0.82rem;">Delete Selected (0)</button>
+      <span id="bulkHint" style="font-size: 0.82rem; color: #94a3b8; margin-left: auto;">Click any page to view full-size preview</span>
+    </div>
 
-class FileStore:
-    """Thread-safe in-memory cache of uploaded PDFs for the current session."""
+    <div class="grid" id="pageGrid"></div>
 
-    def __init__(self, max_bytes: int):
-        self._lock = threading.Lock()
-        self._files: dict[str, dict] = {}
-        self._total_bytes = 0
-        self._max_bytes = max_bytes
+    <div class="grid" id="pageGrid"></div>
+        <footer style="margin-top: 40px; padding-top: 16px; border-top: 1px solid #334155; text-align: center; font-size: 0.82rem; color: #64748b;">
+          Copyright © 2026 Krish Kalantry
+        </footer>
+    </div>
 
-    def add(self, name: str, data: bytes, password: str | None, page_count: int) -> str:
-        with self._lock:
-            if self._total_bytes + len(data) > self._max_bytes:
-                limit_mb = self._max_bytes // (1024 * 1024)
-                raise ApiError(
-                    413,
-                    "session_full",
-                    f"Session cache limit ({limit_mb} MB) reached. Click Clear All to free memory.",
-                )
-            file_id = secrets.token_urlsafe(12)
-            self._files[file_id] = {
-                "name": name,
-                "bytes": data,
-                "password": password,
-                "page_count": page_count,
+  </div>
+
+  <!-- Full-Page Preview Modal -->
+  <div class="modal hidden" id="previewModal">
+    <div class="modal-header">
+      <button id="prevPageBtn" type="button" class="secondary" style="padding: 6px 12px;">← Prev</button>
+      <span id="previewTitle" style="font-size: 0.9rem; font-weight: 600;">Page Preview</span>
+      <button id="nextPageBtn" type="button" class="secondary" style="padding: 6px 12px;">Next →</button>
+      <button id="closeModalBtn" type="button" class="danger" style="padding: 6px 12px;">Close (Esc)</button>
+    </div>
+    <div class="modal-body">
+      <img id="previewImg" src="" alt="Full page preview">
+    </div>
+  </div>
+
+  <script>
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const pageGrid = document.getElementById('pageGrid');
+    const mergeBtn = document.getElementById('mergeBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const flattenForms = document.getElementById('flattenForms');
+    const dpiSelect = document.getElementById('dpiSelect');
+    const fileNameInput = document.getElementById('fileNameInput');
+    const encryptCheck = document.getElementById('encryptCheck');
+    const passwordInput = document.getElementById('passwordInput');
+    const togglePwBtn = document.getElementById('togglePwBtn');
+    const statusEl = document.getElementById('status');
+
+    const bulkBar = document.getElementById('bulkBar');
+    const selectModeBtn = document.getElementById('selectModeBtn');
+    const selectAllBtn = document.getElementById('selectAllBtn');
+    const deselectAllBtn = document.getElementById('deselectAllBtn');
+    const deleteSelectedBtn = document.getElementById('deleteSelectedBtn');
+    const bulkHint = document.getElementById('bulkHint');
+
+    const previewModal = document.getElementById('previewModal');
+    const previewImg = document.getElementById('previewImg');
+    const previewTitle = document.getElementById('previewTitle');
+    const prevPageBtn = document.getElementById('prevPageBtn');
+    const nextPageBtn = document.getElementById('nextPageBtn');
+    const closeModalBtn = document.getElementById('closeModalBtn');
+
+    const filesData = [];
+    let pages = []; // { fileIdx, pageIdx, name, thumb, selected }
+    let selectMode = false;
+    let lastClickedIdx = null;
+    let dragSrcIdx = null;
+    let currentPreviewIdx = 0;
+
+    flattenForms.onchange = () => { dpiSelect.disabled = !flattenForms.checked; };
+
+    encryptCheck.onchange = () => {
+      passwordInput.disabled = !encryptCheck.checked;
+      togglePwBtn.disabled = !encryptCheck.checked;
+      if (encryptCheck.checked) passwordInput.focus();
+      else passwordInput.value = '';
+    };
+
+    togglePwBtn.onclick = () => {
+      const isHidden = passwordInput.type === 'password';
+      passwordInput.type = isHidden ? 'text' : 'password';
+      togglePwBtn.textContent = isHidden ? 'Hide' : 'Show';
+    };
+
+    dropzone.onclick = () => fileInput.click();
+    dropzone.ondragover = e => { e.preventDefault(); dropzone.classList.add('dragover'); };
+    dropzone.ondragleave = () => dropzone.classList.remove('dragover');
+    dropzone.ondrop = e => { e.preventDefault(); dropzone.classList.remove('dragover'); handleFiles(e.dataTransfer.files); };
+    fileInput.onchange = e => handleFiles(e.target.files);
+
+    async function handleFiles(files) {
+      for (const file of files) {
+        if (!file.name.toLowerCase().endsWith('.pdf')) continue;
+        statusEl.textContent = `Rendering ${file.name}...`;
+        const buf = await file.arrayBuffer();
+        const b64 = btoa(new Uint8Array(buf).reduce((d, b) => d + String.fromCharCode(b), ''));
+        const fileIdx = filesData.length;
+        filesData.push({ name: file.name, b64 });
+
+        const res = await fetch('/render', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ b64 })
+        });
+        const data = await res.json();
+        data.thumbs.forEach((thumb, pageIdx) => {
+          pages.push({ fileIdx, pageIdx, name: file.name, thumb, selected: false });
+        });
+      }
+      statusEl.textContent = `${pages.length} page(s) ready`;
+      renderGrid();
+    }
+
+    function setSelectMode(enabled) {
+      selectMode = enabled;
+      pageGrid.classList.toggle('select-mode', selectMode);
+      selectModeBtn.textContent = selectMode ? 'Select Pages: ON' : 'Select Pages: OFF';
+      selectModeBtn.classList.toggle('active-mode', selectMode);
+      selectAllBtn.classList.toggle('hidden', !selectMode);
+      deselectAllBtn.classList.toggle('hidden', !selectMode);
+      deleteSelectedBtn.classList.toggle('hidden', !selectMode);
+
+      if (!selectMode) {
+        pages.forEach(p => p.selected = false);
+        lastClickedIdx = null;
+        bulkHint.textContent = 'Click any page to view full-size preview';
+      } else {
+        bulkHint.textContent = 'Click cards to select (Shift+Click for range) • Drag any selected card to move group';
+      }
+      renderGrid();
+    }
+
+    selectModeBtn.onclick = () => setSelectMode(!selectMode);
+
+    function updateBulkControls() {
+      bulkBar.classList.toggle('hidden', pages.length === 0);
+      const selectedCount = pages.filter(p => p.selected).length;
+      deleteSelectedBtn.disabled = selectedCount === 0;
+      deleteSelectedBtn.textContent = `Delete Selected (${selectedCount})`;
+    }
+
+    selectAllBtn.onclick = () => { pages.forEach(p => p.selected = true); renderGrid(); };
+    deselectAllBtn.onclick = () => { pages.forEach(p => p.selected = false); lastClickedIdx = null; renderGrid(); };
+    deleteSelectedBtn.onclick = () => {
+      pages = pages.filter(p => !p.selected);
+      lastClickedIdx = null;
+      statusEl.textContent = `${pages.length} page(s) ready`;
+      renderGrid();
+    };
+
+    async function openPreview(idx) {
+      if (idx < 0 || idx >= pages.length) return;
+      currentPreviewIdx = idx;
+      const p = pages[idx];
+      previewTitle.textContent = `Loading P.${idx + 1} (${p.name} #${p.pageIdx + 1})...`;
+      previewImg.src = 'data:image/png;base64,' + p.thumb;
+      prevPageBtn.disabled = idx === 0;
+      nextPageBtn.disabled = idx === pages.length - 1;
+      previewModal.classList.remove('hidden');
+
+      const res = await fetch('/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ b64: filesData[p.fileIdx].b64, pageIdx: p.pageIdx })
+      });
+      const data = await res.json();
+      if (currentPreviewIdx === idx) {
+        previewImg.src = 'data:image/png;base64,' + data.image;
+        previewTitle.textContent = `Page ${idx + 1} of ${pages.length} — ${p.name} (Original #${p.pageIdx + 1})`;
+      }
+    }
+
+    prevPageBtn.onclick = () => openPreview(currentPreviewIdx - 1);
+    nextPageBtn.onclick = () => openPreview(currentPreviewIdx + 1);
+    closeModalBtn.onclick = () => previewModal.classList.add('hidden');
+    previewModal.onclick = e => { if (e.target === previewModal) previewModal.classList.add('hidden'); };
+    document.addEventListener('keydown', e => {
+      if (previewModal.classList.contains('hidden')) return;
+      if (e.key === 'Escape') previewModal.classList.add('hidden');
+      if (e.key === 'ArrowLeft') openPreview(currentPreviewIdx - 1);
+      if (e.key === 'ArrowRight') openPreview(currentPreviewIdx + 1);
+    });
+
+    function renderGrid() {
+      pageGrid.innerHTML = '';
+      mergeBtn.disabled = pages.length === 0;
+      clearBtn.disabled = pages.length === 0;
+      updateBulkControls();
+
+      pages.forEach((p, idx) => {
+        const card = document.createElement('div');
+        card.className = 'card' + (p.selected ? ' selected' : '');
+        card.draggable = true;
+
+        const badge = document.createElement('span');
+        badge.className = 'sel-badge';
+        badge.textContent = '✓ Selected';
+
+        const del = document.createElement('button');
+        del.className = 'del-btn';
+        del.textContent = '×';
+        del.title = 'Remove page';
+        del.onclick = e => { e.stopPropagation(); pages.splice(idx, 1); statusEl.textContent = `${pages.length} page(s) ready`; renderGrid(); };
+
+        const img = document.createElement('img');
+        img.src = 'data:image/png;base64,' + p.thumb;
+        img.draggable = false;
+
+        const info = document.createElement('div');
+        info.className = 'card-info';
+        info.textContent = `P.${idx + 1} (${p.name} #${p.pageIdx + 1})`;
+
+        card.onclick = e => {
+          if (selectMode) {
+            if (e.shiftKey && lastClickedIdx !== null) {
+              const [start, end] = [Math.min(lastClickedIdx, idx), Math.max(lastClickedIdx, idx)];
+              const targetState = !p.selected;
+              for (let i = start; i <= end; i++) pages[i].selected = targetState;
+            } else {
+              p.selected = !p.selected;
             }
-            self._total_bytes += len(data)
-            return file_id
+            lastClickedIdx = idx;
+            renderGrid();
+          } else {
+            openPreview(idx);
+          }
+        };
 
-    def get(self, file_id: str) -> dict:
-        with self._lock:
-            entry = self._files.get(file_id)
-            if entry is None:
-                raise ApiError(
-                    404,
-                    "file_not_found",
-                    "Uploaded file is no longer in session memory. Please re-upload.",
-                )
-            return entry
+        card.append(badge, del, img, info);
 
-    def clear(self) -> None:
-        with self._lock:
-            self._files.clear()
-            self._total_bytes = 0
+        card.ondragstart = () => {
+          dragSrcIdx = idx;
+          if (p.selected) {
+            document.querySelectorAll('.card.selected').forEach(el => el.classList.add('dragging'));
+          } else {
+            card.classList.add('dragging');
+          }
+        };
 
+        card.ondragend = () => {
+          document.querySelectorAll('.card.dragging').forEach(el => el.classList.remove('dragging'));
+        };
 
-STORE = FileStore(MAX_SESSION_BYTES)
+        card.ondragover = e => e.preventDefault();
 
+        card.ondrop = e => {
+          e.preventDefault();
+          if (dragSrcIdx === null || dragSrcIdx === idx) return;
 
-def encode_pdf_string(text: str) -> str:
-    """Encode a Python string as a PDF literal string (ASCII) or UTF-16BE hex string."""
-    if all(32 <= ord(ch) <= 126 for ch in text):
-        escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-        return f"({escaped})"
-    return "<FEFF" + text.encode("utf-16-be").hex().upper() + ">"
+          const draggedPage = pages[dragSrcIdx];
+          if (draggedPage.selected) {
+            // Bulk-move all selected pages together to the drop position
+            if (pages[idx].selected) return; // Dropping onto another selected card does nothing
+            const targetPage = pages[idx];
+            const selectedGroup = pages.filter(item => item.selected);
+            const remaining = pages.filter(item => !item.selected);
+            let insertAt = remaining.indexOf(targetPage);
+            if (dragSrcIdx < idx) insertAt += 1;
+            remaining.splice(insertAt, 0, ...selectedGroup);
+            pages = remaining;
+          } else {
+            // Single-page move
+            const moved = pages.splice(dragSrcIdx, 1)[0];
+            pages.splice(idx, 0, moved);
+          }
 
+          dragSrcIdx = null;
+          renderGrid();
+        };
 
-def normalize_rotation(value) -> int:
-    try:
-        rot = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ApiError(400, "invalid_rotation", "Rotation must be 0, 90, 180, or 270.") from exc
-    rot %= 360
-    if rot not in (0, 90, 180, 270):
-        raise ApiError(400, "invalid_rotation", "Rotation must be 0, 90, 180, or 270.")
-    return rot
+        pageGrid.appendChild(card);
+      });
+    }
 
+    clearBtn.onclick = () => {
+      filesData.length = 0;
+      pages = [];
+      fileInput.value = '';
+      statusEl.textContent = '';
+      setSelectMode(false);
+    };
 
-def open_pdf_entry(entry: dict) -> pymupdf.Document:
-    """Open a cached PDF entry and authenticate if it requires a password."""
-    doc = pymupdf.open(stream=entry["bytes"], filetype="pdf")
-    if doc.needs_pass:
-        pw = entry.get("password") or ""
-        if not pw or doc.authenticate(pw) == 0:
-            doc.close()
-            raise ApiError(401, "wrong_password", "Stored password could not open the PDF.")
-    return doc
+    mergeBtn.onclick = async () => {
+      if (encryptCheck.checked && !passwordInput.value.trim()) {
+        statusEl.textContent = 'Please enter a password or uncheck Encrypt.';
+        passwordInput.focus();
+        return;
+      }
 
+      let outName = fileNameInput.value.trim() || 'combined.pdf';
+      if (!outName.toLowerCase().endsWith('.pdf')) outName += '.pdf';
 
-def render_page_png(page: pymupdf.Page, max_dim: int, extra_rotation: int = 0) -> bytes:
-    """Render a PDF page to PNG bytes capped to max_dim on the longest side."""
-    original_rotation = page.rotation
-    if extra_rotation:
-        page.set_rotation((original_rotation + extra_rotation) % 360)
-    try:
-        rect = page.rect
-        longest = max(rect.width, rect.height, 1.0)
-        zoom = min(max(max_dim / longest, 0.05), 2.5)
-        pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), annots=True, alpha=False)
-        return pix.tobytes("png")
-    finally:
-        if extra_rotation:
-            page.set_rotation(original_rotation)
+      const dpi = parseInt(dpiSelect.value, 10);
+      statusEl.textContent = flattenForms.checked ? `Merging & flattening at ${dpi} DPI...` : 'Merging PDF...';
 
+      const res = await fetch('/merge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          files: filesData.map(f => f.b64),
+          order: pages.map(p => [p.fileIdx, p.pageIdx]),
+          flattenForms: flattenForms.checked,
+          dpi: dpi,
+          stripMeta: document.getElementById('stripMeta').checked,
+          password: encryptCheck.checked ? passwordInput.value : ''
+        })
+      });
+      if (!res.ok) {
+        statusEl.textContent = `Error: ${await res.text()}`;
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = outName;
+      a.click();
+      URL.revokeObjectURL(url);
+      statusEl.textContent = `Downloaded ${outName}!`;
+    };
+  </script>
+</body>
+</html>
+"""
 
-def has_need_appearances(doc: pymupdf.Document) -> bool:
-    """Return True if the document's /AcroForm asks viewers to regenerate appearances."""
-    cat = doc.pdf_catalog()
-    af_type, af_val = doc.xref_get_key(cat, "AcroForm")
-    if af_type == "xref":
-        try:
-            af_xref = int(af_val.split()[0])
-        except (ValueError, IndexError):
-            return False
-        na_type, na_val = doc.xref_get_key(af_xref, "NeedAppearances")
-        return na_type == "bool" and na_val == "true"
-    if af_type == "dict":
-        return bool(re.search(r"/NeedAppearances\s+true\b", af_val))
-    return False
+def escape_pdf_str(s):
+    return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
+def prefix_widget_names(doc, page, prefix):
+    visited_parents = set()
+    for widget in page.widgets():
+        xref = widget.xref
+        t_val = doc.xref_get_key(xref, "T")
+        if t_val[0] == "string":
+            new_t = escape_pdf_str(f"{prefix}_{t_val[1]}")
+            doc.xref_set_key(xref, "T", f"({new_t})")
 
-def widget_missing_appearance(doc: pymupdf.Document, widget: pymupdf.Widget) -> bool:
-    """Return True if a widget is missing its normal (/N) appearance stream."""
-    ap_type, ap_val = doc.xref_get_key(widget.xref, "AP")
-    if ap_type == "null":
-        return True
-    if ap_type == "xref":
-        try:
-            ap_xref = int(ap_val.split()[0])
-        except (ValueError, IndexError):
-            return True
-        n_type, _ = doc.xref_get_key(ap_xref, "N")
-        return n_type == "null"
-    if ap_type == "dict":
-        return "/N" not in ap_val
-    return False
-
-
-def ensure_need_appearances(doc: pymupdf.Document) -> None:
-    """Set /AcroForm /NeedAppearances true so viewers display updated editable fields."""
-    cat = doc.pdf_catalog()
-    af_type, af_val = doc.xref_get_key(cat, "AcroForm")
-    if af_type == "xref":
-        try:
-            af_xref = int(af_val.split()[0])
-        except (ValueError, IndexError):
-            return
-        doc.xref_set_key(af_xref, "NeedAppearances", "true")
-    elif af_type == "dict":
-        af_xref = doc.get_new_xref()
-        doc.update_object(af_xref, af_val)
-        doc.xref_set_key(af_xref, "NeedAppearances", "true")
-        doc.xref_set_key(cat, "AcroForm", f"{af_xref} 0 R")
-
-
-def refresh_missing_appearances(doc: pymupdf.Document) -> None:
-    """Regenerate widget appearances before baking when missing or flagged stale."""
-    force = has_need_appearances(doc)
-    for page in doc:
-        for widget in page.widgets() or ():
-            if widget.field_type == pymupdf.PDF_WIDGET_TYPE_SIGNATURE:
-                continue
-            if force or widget_missing_appearance(doc, widget):
-                with contextlib.suppress(Exception):
-                    widget.update()
-
-
-def prefix_widget_names(
-    doc: pymupdf.Document,
-    page: pymupdf.Page,
-    prefix: str,
-    visited: set[int],
-) -> None:
-    """Prefix /T field names up the full /Parent chain so merged forms do not collide."""
-    for widget in page.widgets() or ():
-        curr = widget.xref
-        while curr and curr not in visited:
-            visited.add(curr)
-            t_type, t_val = doc.xref_get_key(curr, "T")
-            if t_type == "string":
-                doc.xref_set_key(curr, "T", encode_pdf_string(f"{prefix}_{t_val}"))
-            p_type, p_val = doc.xref_get_key(curr, "Parent")
-            if p_type == "xref":
-                try:
-                    curr = int(p_val.split()[0])
-                except (ValueError, IndexError):
-                    break
-            else:
-                break
-
-
-def is_pdf_bytes(data: bytes) -> bool:
-    return b"%PDF-" in data[:1024]
-
-
-def decode_header_value(raw: str | None) -> str:
-    if not raw:
-        return ""
-    return urllib.parse.unquote(raw)
-
-
-def build_csp(nonce: str) -> str:
-    return (
-        f"default-src 'self'; "
-        f"script-src 'nonce-{nonce}'; "
-        f"style-src 'nonce-{nonce}'; "
-        f"img-src 'self' data: blob:; "
-        f"connect-src 'self'; "
-        f"base-uri 'none'; "
-        f"form-action 'none'; "
-        f"frame-ancestors 'none'"
-    )
-
-
-class LocalPDFServer(ThreadingHTTPServer):
-    allow_reuse_address = os.name != "nt"
-    daemon_threads = True
-
+        parent_val = doc.xref_get_key(xref, "Parent")
+        if parent_val[0] == "xref":
+            p_xref = int(parent_val[1].split()[0])
+            if p_xref not in visited_parents:
+                visited_parents.add(p_xref)
+                pt_val = doc.xref_get_key(p_xref, "T")
+                if pt_val[0] == "string":
+                    new_pt = escape_pdf_str(f"{prefix}_{pt_val[1]}")
+                    doc.xref_set_key(p_xref, "T", f"({new_pt})")
 
 class Handler(BaseHTTPRequestHandler):
-    def _expected_hosts(self) -> set[str]:
-        port = self.server.server_address[1]
-        return {f"127.0.0.1:{port}", f"localhost:{port}"}
-
-    def _check_host_and_origin(self) -> None:
-        hosts = self._expected_hosts()
-        host = (self.headers.get("Host") or "").lower()
-        if host not in hosts:
-            raise ApiError(403, "invalid_host", "Request host is not allowed.")
-        origin = self.headers.get("Origin")
-        if origin:
-            allowed_origins = {f"http://{h}" for h in hosts}
-            if origin.lower() not in allowed_origins:
-                raise ApiError(403, "invalid_origin", "Cross-origin requests are blocked.")
-
-    def _check_csrf(self) -> None:
-        token = self.headers.get("X-CSRF-Token") or ""
-        if not hmac.compare_digest(token, SESSION_TOKEN):
-            raise ApiError(403, "invalid_csrf", "Missing or invalid session token. Refresh the page.")
-
-    def _read_body(self, max_bytes: int) -> bytes:
-        raw_len = self.headers.get("Content-Length")
-        if raw_len is None:
-            raise ApiError(411, "missing_length", "Content-Length header is required.")
-        try:
-            length = int(raw_len)
-        except ValueError as exc:
-            raise ApiError(400, "invalid_length", "Invalid Content-Length header.") from exc
-        if length <= 0:
-            raise ApiError(400, "empty_body", "Request body cannot be empty.")
-        if length > max_bytes:
-            limit_mb = max_bytes // (1024 * 1024)
-            raise ApiError(413, "payload_too_large", f"Request exceeds the {limit_mb} MB limit.")
-        body = self.rfile.read(length)
-        if len(body) != length:
-            raise ApiError(400, "incomplete_body", "Request body was truncated.")
-        return body
-
-    def _read_json(self) -> dict:
-        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        if ctype != "application/json":
-            raise ApiError(415, "unsupported_media_type", "Expected application/json.")
-        raw = self._read_body(MAX_JSON_BYTES)
-        try:
-            payload = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ApiError(400, "invalid_json", "Request body is not valid JSON.") from exc
-        if not isinstance(payload, dict):
-            raise ApiError(400, "invalid_json", "JSON payload must be an object.")
-        return payload
-
-    def _send_bytes(
-        self,
-        status: int,
-        data: bytes,
-        content_type: str,
-        extra_headers: dict[str, str] | None = None,
-    ) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
-        if extra_headers:
-            for k, v in extra_headers.items():
-                self.send_header(k, v)
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        if data:
-            self.wfile.write(data)
+        self.wfile.write(HTML.encode("utf-8"))
 
-    def _send_json(self, status: int, obj: dict) -> None:
-        self._send_bytes(status, json.dumps(obj).encode("utf-8"), "application/json; charset=utf-8")
+    def do_POST(self):
+        length = int(self.headers["Content-Length"])
+        payload = json.loads(self.rfile.read(length))
 
-    def do_GET(self) -> None:
-        try:
-            self._check_host_and_origin()
-            path = urllib.parse.urlsplit(self.path).path
-            if path == "/favicon.ico":
-                self._send_bytes(204, b"", "image/x-icon")
-                return
-            if path != "/":
-                self._send_json(404, {"error": "not_found", "message": "Not found."})
-                return
-            nonce = secrets.token_urlsafe(16)
-            html = (
-                INDEX_PATH.read_text(encoding="utf-8")
-                .replace("__CSRF_TOKEN__", SESSION_TOKEN)
-                .replace("__CSP_NONCE__", nonce)
-            )
-            self._send_bytes(
-                200,
-                html.encode("utf-8"),
-                "text/html; charset=utf-8",
-                {"Content-Security-Policy": build_csp(nonce)},
-            )
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        except ApiError as err:
-            self._send_json(err.status, {"error": err.code, "message": err.message})
-        except OSError as err:
-            self._send_json(500, {"error": "io_error", "message": str(err)})
+        if self.path == "/render":
+            pdf_bytes = base64.b64decode(payload["b64"])
+            doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+            thumbs = []
+            for page in doc:
+                pix = page.get_pixmap(matrix=pymupdf.Matrix(0.4, 0.4), annots=True)
+                thumbs.append(base64.b64encode(pix.tobytes("png")).decode("ascii"))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"thumbs": thumbs}).encode("utf-8"))
 
-    def do_POST(self) -> None:
-        try:
-            self._check_host_and_origin()
-            self._check_csrf()
-            path = urllib.parse.urlsplit(self.path).path
+        elif self.path == "/preview":
+            pdf_bytes = base64.b64decode(payload["b64"])
+            doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+            page = doc[int(payload["pageIdx"])]
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(1.6, 1.6), annots=True)
+            img_b64 = base64.b64encode(pix.tobytes("png")).decode("ascii")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"image": img_b64}).encode("utf-8"))
 
-            if path == "/upload":
-                self._handle_upload()
-            elif path == "/preview":
-                self._handle_preview()
-            elif path == "/merge":
-                self._handle_merge()
-            elif path == "/clear":
-                self._handle_clear()
-            else:
-                self._send_json(404, {"error": "not_found", "message": "Unknown endpoint."})
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        except ApiError as err:
-            self._send_json(err.status, {"error": err.code, "message": err.message})
-        except pymupdf.FileDataError:
-            self._send_json(400, {"error": "invalid_pdf", "message": "File could not be parsed as a valid PDF."})
-        except Exception as err:
-            self._send_json(500, {"error": "server_error", "message": f"Unexpected error: {err}"})
+        elif self.path == "/merge":
+            raw_bytes = [base64.b64decode(b) for b in payload["files"]]
+            src_docs = [pymupdf.open(stream=rb, filetype="pdf") for rb in raw_bytes]
+            out_doc = pymupdf.open()
+            dpi = int(payload.get("dpi", 300))
+            zoom = dpi / 72.0
 
-    def _handle_upload(self) -> None:
-        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        if ctype not in ("application/pdf", "application/octet-stream"):
-            raise ApiError(415, "unsupported_media_type", "Upload must be a PDF binary.")
+            for out_idx, (file_idx, page_idx) in enumerate(payload["order"]):
+                if payload.get("flattenForms"):
+                    src_page = src_docs[file_idx][page_idx]
+                    pix = src_page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), annots=True)
+                    new_page = out_doc.new_page(width=src_page.rect.width, height=src_page.rect.height)
+                    new_page.insert_image(src_page.rect, stream=pix.tobytes("png"))
+                else:
+                    cloned = pymupdf.open(stream=raw_bytes[file_idx], filetype="pdf")
+                    prefix_widget_names(cloned, cloned[page_idx], f"p{out_idx}")
+                    out_doc.insert_pdf(cloned, from_page=page_idx, to_page=page_idx)
 
-        data = self._read_body(MAX_UPLOAD_BYTES)
-        if not is_pdf_bytes(data):
-            raise ApiError(400, "invalid_pdf", "File does not appear to be a valid PDF.")
-
-        raw_name = decode_header_value(self.headers.get("X-Filename")) or "document.pdf"
-        name = Path(raw_name.replace("\\", "/")).name or "document.pdf"
-        password = decode_header_value(self.headers.get("X-PDF-Password"))
-
-        with pymupdf.open(stream=data, filetype="pdf") as doc:
-            stored_pw: str | None = None
-            if doc.needs_pass:
-                if not password:
-                    raise ApiError(401, "password_required", f"{name} is password-protected.")
-                if doc.authenticate(password) == 0:
-                    raise ApiError(401, "wrong_password", f"Incorrect password for {name}.")
-                stored_pw = password
-
-            if len(doc) == 0:
-                raise ApiError(400, "empty_pdf", f"{name} has no pages.")
-
-            thumbs = [
-                base64.b64encode(render_page_png(page, THUMB_MAX_DIM)).decode("ascii")
-                for page in doc
-            ]
-            page_count = len(doc)
-
-        file_id = STORE.add(name, data, stored_pw, page_count)
-        self._send_json(200, {"fileId": file_id, "name": name, "pageCount": page_count, "thumbs": thumbs})
-
-    def _handle_preview(self) -> None:
-        payload = self._read_json()
-        file_id = payload.get("fileId")
-        if not isinstance(file_id, str):
-            raise ApiError(400, "invalid_request", "Missing fileId.")
-        entry = STORE.get(file_id)
-
-        try:
-            page_idx = int(payload["pageIdx"])
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ApiError(400, "invalid_page", "Invalid pageIdx.") from exc
-        if page_idx < 0 or page_idx >= entry["page_count"]:
-            raise ApiError(400, "invalid_page", "Page index out of range.")
-
-        extra_rot = normalize_rotation(payload.get("rotation", 0))
-        with open_pdf_entry(entry) as doc:
-            png = render_page_png(doc[page_idx], PREVIEW_MAX_DIM, extra_rot)
-        self._send_json(200, {"image": base64.b64encode(png).decode("ascii")})
-
-    def _handle_clear(self) -> None:
-        if self.headers.get("Content-Length") not in (None, "0"):
-            self._read_json()
-        STORE.clear()
-        self._send_json(200, {"ok": True})
-
-    def _validate_order(self, raw_order) -> list[tuple[str, int, int]]:
-        if not isinstance(raw_order, list) or not raw_order:
-            raise ApiError(400, "empty_order", "No pages selected to export.")
-        validated: list[tuple[str, int, int]] = []
-        for item in raw_order:
-            if not isinstance(item, dict):
-                raise ApiError(400, "invalid_order", "Malformed page entry.")
-            file_id = item.get("fileId")
-            if not isinstance(file_id, str):
-                raise ApiError(400, "invalid_order", "Missing fileId in page order.")
-            entry = STORE.get(file_id)
-            try:
-                page_idx = int(item["pageIdx"])
-            except (KeyError, TypeError, ValueError) as exc:
-                raise ApiError(400, "invalid_order", "Invalid pageIdx in page order.") from exc
-            if page_idx < 0 or page_idx >= entry["page_count"]:
-                raise ApiError(400, "invalid_order", "Page index out of range.")
-            extra_rot = normalize_rotation(item.get("rotation", 0))
-            validated.append((file_id, page_idx, extra_rot))
-        return validated
-
-    def _handle_merge(self) -> None:
-        payload = self._read_json()
-        order = self._validate_order(payload.get("order"))
-
-        mode = payload.get("formMode", "editable")
-        if mode not in ("editable", "bake", "raster"):
-            raise ApiError(400, "invalid_mode", "Invalid formMode.")
-
-        field_scope = payload.get("fieldScope", "page")
-        if field_scope not in ("page", "file"):
-            raise ApiError(400, "invalid_scope", "Invalid fieldScope.")
-
-        dpi = payload.get("dpi", 300)
-        try:
-            dpi = int(dpi)
-        except (TypeError, ValueError) as exc:
-            raise ApiError(400, "invalid_dpi", "Invalid DPI value.") from exc
-        if dpi not in ALLOWED_DPIS:
-            raise ApiError(400, "invalid_dpi", "DPI must be 150, 300, 600, or 1200.")
-
-        password = payload.get("password", "")
-        if not isinstance(password, str):
-            raise ApiError(400, "invalid_password", "Password must be text.")
-        if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
-            raise ApiError(
-                400,
-                "invalid_password",
-                f"Password exceeds the PDF AES-256 limit of {MAX_PASSWORD_BYTES} UTF-8 bytes.",
-            )
-
-        strip_meta = bool(payload.get("stripMeta", True))
-        zoom = dpi / 72.0
-
-        with contextlib.ExitStack() as stack:
-            out_doc = stack.enter_context(pymupdf.open())
-            src_docs: dict[str, pymupdf.Document] = {}
-
-            def get_src_doc(fid: str) -> pymupdf.Document:
-                if fid not in src_docs:
-                    src_docs[fid] = stack.enter_context(open_pdf_entry(STORE.get(fid)))
-                return src_docs[fid]
-
-            if mode == "raster":
-                for file_id, page_idx, extra_rot in order:
-                    src_page = get_src_doc(file_id)[page_idx]
-                    rect = src_page.rect
-                    px_w = rect.width * zoom
-                    px_h = rect.height * zoom
-                    if px_w * px_h > MAX_PIXELS:
-                        raise ApiError(
-                            400,
-                            "page_too_large",
-                            f"Page {page_idx + 1} is too large to rasterize at {dpi} DPI. Choose a lower DPI or Vector Flatten.",
-                        )
-                    pix = src_page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), annots=True, alpha=False)
-                    new_page = out_doc.new_page(width=rect.width, height=rect.height)
-                    new_page.insert_image(new_page.rect, stream=pix.tobytes("png"))
-                    if extra_rot:
-                        new_page.set_rotation(extra_rot)
-
-            elif mode == "bake":
-                # Bake each source PDF once with its own /AcroForm and /DR resources intact,
-                # in unrotated coordinate space, then insert the requested pages and rotations.
-                baked_docs: dict[str, pymupdf.Document] = {}
-                for file_id, page_idx, extra_rot in order:
-                    if file_id not in baked_docs:
-                        bdoc = stack.enter_context(open_pdf_entry(STORE.get(file_id)))
-                        refresh_missing_appearances(bdoc)
-                        saved_rotations = [pg.rotation for pg in bdoc]
-                        for pg in bdoc:
-                            if pg.rotation:
-                                pg.set_rotation(0)
-                        bdoc.bake(annots=True, widgets=True)
-                        for pg, rot in zip(bdoc, saved_rotations):
-                            if rot:
-                                pg.set_rotation(rot)
-                        baked_docs[file_id] = bdoc
-                    out_doc.insert_pdf(baked_docs[file_id], from_page=page_idx, to_page=page_idx)
-                    if extra_rot:
-                        out_page = out_doc[-1]
-                        out_page.set_rotation((out_page.rotation + extra_rot) % 360)
-
-            elif field_scope == "file":
-                # Keep multi-page linked fields connected within each copy of a source file,
-                # while isolating separate uploaded files and duplicated pages.
-                file_groups: dict[str, list[dict]] = {}
-                group_counter = 0
-                needs_appearances = False
-
-                for file_id, page_idx, extra_rot in order:
-                    groups = file_groups.setdefault(file_id, [])
-                    target_group = next((g for g in groups if page_idx not in g["seen"]), None)
-                    if target_group is None:
-                        prefix = f"g{group_counter}"
-                        group_counter += 1
-                        gdoc = stack.enter_context(open_pdf_entry(STORE.get(file_id)))
-                        visited: set[int] = set()
-                        for pg in gdoc:
-                            prefix_widget_names(gdoc, pg, prefix, visited)
-                        if not needs_appearances and (
-                            has_need_appearances(gdoc)
-                            or any(
-                                widget_missing_appearance(gdoc, w)
-                                for pg in gdoc
-                                for w in (pg.widgets() or ())
-                            )
-                        ):
-                            needs_appearances = True
-                        target_group = {"doc": gdoc, "seen": set()}
-                        groups.append(target_group)
-
-                    target_group["seen"].add(page_idx)
-                    out_doc.insert_pdf(target_group["doc"], from_page=page_idx, to_page=page_idx)
-                    if extra_rot:
-                        out_page = out_doc[-1]
-                        out_page.set_rotation((out_page.rotation + extra_rot) % 360)
-
-                if needs_appearances:
-                    ensure_need_appearances(out_doc)
-
-            else:
-                # Per-page isolation: parse each source file once, rename widgets on a 1-page temp copy.
-                needs_appearances = False
-                for out_idx, (file_id, page_idx, extra_rot) in enumerate(order):
-                    src_doc = get_src_doc(file_id)
-                    with pymupdf.open() as tmp:
-                        tmp.insert_pdf(src_doc, from_page=page_idx, to_page=page_idx)
-                        prefix_widget_names(tmp, tmp[0], f"p{out_idx}", set())
-                        if not needs_appearances and (
-                            has_need_appearances(src_doc)
-                            or any(widget_missing_appearance(tmp, w) for w in (tmp[0].widgets() or ()))
-                        ):
-                            needs_appearances = True
-                        out_doc.insert_pdf(tmp)
-                    if extra_rot:
-                        out_page = out_doc[-1]
-                        out_page.set_rotation((out_page.rotation + extra_rot) % 360)
-
-                if needs_appearances:
-                    ensure_need_appearances(out_doc)
-
-            if strip_meta:
+            if payload.get("stripMeta"):
                 out_doc.set_metadata({})
-                out_doc.del_xml_metadata()
-            else:
-                first_doc = get_src_doc(order[0][0])
-                out_doc.set_metadata(first_doc.metadata or {})
+            elif src_docs:
+                out_doc.set_metadata(src_docs[0].metadata)
 
-            garbage_level = 2 if mode == "raster" else 4
+            password = payload.get("password", "")[:40]
             if password:
-                owner_pw = secrets.token_urlsafe(32)
-                perms = (
-                    pymupdf.PDF_PERM_ACCESSIBILITY
-                    | pymupdf.PDF_PERM_PRINT
-                    | pymupdf.PDF_PERM_COPY
-                )
-                if mode == "editable":
-                    perms |= pymupdf.PDF_PERM_FORM | pymupdf.PDF_PERM_ANNOTATE
+                owner_pw = secrets.token_urlsafe(24)
+                perms = pymupdf.PDF_PERM_ACCESSIBILITY | pymupdf.PDF_PERM_PRINT | pymupdf.PDF_PERM_COPY
                 pdf_out = out_doc.tobytes(
-                    garbage=garbage_level,
+                    garbage=2,
                     deflate=True,
                     encryption=pymupdf.PDF_ENCRYPT_AES_256,
                     user_pw=password,
@@ -629,41 +516,23 @@ class Handler(BaseHTTPRequestHandler):
                     permissions=perms,
                 )
             else:
-                pdf_out = out_doc.tobytes(garbage=garbage_level, deflate=True)
+                pdf_out = out_doc.tobytes(garbage=2, deflate=True)
 
-        self._send_bytes(200, pdf_out, "application/pdf")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.end_headers()
+            self.wfile.write(pdf_out)
 
-    def log_message(self, format: str, *args) -> None:
+    def log_message(self, format, *args):
         pass
 
-
-def main() -> None:
-    if not INDEX_PATH.is_file():
-        print(f"Error: Missing {INDEX_PATH}. Run app.py from the repository folder.", file=sys.stderr)
-        sys.exit(1)
-
-    try:
-        server = LocalPDFServer((DEFAULT_HOST, DEFAULT_PORT), Handler)
-    except OSError:
-        server = LocalPDFServer((DEFAULT_HOST, 0), Handler)
-
-    port = server.server_address[1]
-    url = f"http://{DEFAULT_HOST}:{port}"
-    print(f"Running locally at {url} (Press Ctrl+C to stop)")
-
-    timer = threading.Timer(0.25, webbrowser.open, args=(url,))
-    timer.daemon = True
-    timer.start()
-
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nStopping server...")
-    finally:
-        timer.cancel()
-        server.server_close()
-        STORE.clear()
-
-
 if __name__ == "__main__":
-    main()
+    try:
+        server = HTTPServer(("127.0.0.1", 8765), Handler)
+    except OSError:
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    url = f"http://127.0.0.1:{port}"
+    print(f"Running locally at {url} (Press Ctrl+C to stop)")
+    webbrowser.open(url)
+    server.serve_forever()
