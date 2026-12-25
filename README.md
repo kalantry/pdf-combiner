@@ -2,6 +2,8 @@
 
 A local web GUI for combining, rearranging, and encrypting PDFs without uploading them anywhere. It runs a lightweight Python HTTP server on `127.0.0.1:8765` and uses PyMuPDF to process everything on your machine.
 
+![pdf-combiner web interface](assets/screenshot.png)
+
 ## Why I built this
 
 Most online PDF mergers require uploading files to a third-party server, which isn't great for tax forms, financial packets, or documents with personal info. Browser-only JS mergers often struggle with filled interactive forms (like XFA radio buttons) or drop Adobe Acrobat comments. This script handles everything locally in Python and gives you a visual grid to organize pages before exporting.
