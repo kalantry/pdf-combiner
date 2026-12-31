@@ -5,6 +5,7 @@ import base64
 import collections
 import contextlib
 import hmac
+import io
 import json
 import math
 import os
@@ -1174,53 +1175,104 @@ def build_export_pdf(
         elif field_scope == "file":
             # Keep multi-page linked fields connected within each copy of a source file,
             # while isolating separate uploaded files and duplicated pages.
+            # Insert each copy group in a single insert_pdf() call so PyMuPDF preserves
+            # shared /Parent field dictionaries instead of wiping /AcroForm /Fields or
+            # duplicating /Parent objects with renamed suffixes.
             file_groups: dict[str, list[dict]] = {}
+            ordered_groups: list[dict] = []
+            blanks: list[tuple[int, dict]] = []
             group_counter = 0
 
             for out_idx, item in enumerate(order):
                 check_cancelled()
                 if item["isBlank"]:
-                    insert_blank(item)
-                else:
-                    file_id = item["fileId"]
-                    page_idx = item["pageIdx"]
-                    extra_rot = item["rotation"]
-                    groups = file_groups.setdefault(file_id, [])
-                    target_group = next((g for g in groups if page_idx not in g["seen"]), None)
-                    if target_group is None:
-                        prefix = f"g{group_counter}"
-                        group_counter += 1
-                        gdoc = stack.enter_context(open_pdf_entry(STORE.get(file_id)))
-                        visited: set[int] = set()
-                        for pg in gdoc:
-                            prefix_widget_names(gdoc, pg, prefix, visited)
-                        if not needs_appearances and (
-                            has_need_appearances(gdoc)
-                            or any(
-                                widget_missing_appearance(gdoc, w)
-                                for pg in gdoc
-                                for w in (pg.widgets() or ())
-                            )
-                        ):
-                            needs_appearances = True
-                        target_group = {"doc": gdoc, "seen": set()}
-                        groups.append(target_group)
+                    blanks.append((out_idx, item))
+                    continue
+                file_id = item["fileId"]
+                page_idx = item["pageIdx"]
+                extra_rot = item["rotation"]
+                groups = file_groups.setdefault(file_id, [])
+                target_group = next((g for g in groups if page_idx not in g["slots"]), None)
+                if target_group is None:
+                    target_group = {
+                        "fileId": file_id,
+                        "prefix": f"g{group_counter}",
+                        "slots": {},
+                    }
+                    group_counter += 1
+                    groups.append(target_group)
+                    ordered_groups.append(target_group)
+                target_group["slots"][page_idx] = (out_idx, extra_rot)
 
-                    target_group["seen"].add(page_idx)
-                    out_doc.insert_pdf(target_group["doc"], from_page=page_idx, to_page=page_idx)
-                    if extra_rot:
-                        out_page = out_doc[-1]
-                        out_page.set_rotation((out_page.rotation + extra_rot) % 360)
+            tracked: list[tuple[int | None, int]] = []
+            pages_processed = 0
 
-                record_bookmark(item, out_idx + 1)
+            for group in ordered_groups:
+                check_cancelled()
+                entry = STORE.get(group["fileId"])
+                with open_pdf_entry(entry) as gdoc:
+                    visited: set[int] = set()
+                    for pg in gdoc:
+                        prefix_widget_names(gdoc, pg, group["prefix"], visited)
+                    if not needs_appearances and (
+                        has_need_appearances(gdoc)
+                        or any(
+                            widget_missing_appearance(gdoc, w)
+                            for pg in gdoc
+                            for w in (pg.widgets() or ())
+                        )
+                    ):
+                        needs_appearances = True
+                    group_page_count = len(gdoc)
+                    out_doc.insert_pdf(gdoc)
+                for src_idx in range(group_page_count):
+                    slot_info = group["slots"].get(src_idx)
+                    if slot_info is None:
+                        tracked.append((None, 0))
+                    else:
+                        tracked.append(slot_info)
+                        pages_processed += 1
+                        if progress_cb is not None:
+                            progress_cb(pages_processed, total_pages)
+
+            for out_idx, blank_item in blanks:
+                check_cancelled()
+                insert_blank(blank_item)
+                # insert_blank already applies blank_item["rotation"].
+                tracked.append((out_idx, 0))
+                pages_processed += 1
                 if progress_cb is not None:
-                    progress_cb(out_idx + 1, total_pages)
+                    progress_cb(pages_processed, total_pages)
+
+            # Drop unused pages from partial groups (use delete_page, not select,
+            # so /AcroForm and shared /Parent references stay intact on save).
+            for cur_idx in range(len(tracked) - 1, -1, -1):
+                if tracked[cur_idx][0] is None:
+                    out_doc.delete_page(cur_idx)
+                    tracked.pop(cur_idx)
+
+            # Move kept pages into the exact requested output order and apply rotations.
+            for target_idx in range(len(order)):
+                cur_idx = next(i for i in range(target_idx, len(tracked)) if tracked[i][0] == target_idx)
+                if cur_idx != target_idx:
+                    out_doc.move_page(cur_idx, target_idx)
+                    moved = tracked.pop(cur_idx)
+                    tracked.insert(target_idx, moved)
+                extra_rot = tracked[target_idx][1]
+                if extra_rot:
+                    out_page = out_doc[target_idx]
+                    out_page.set_rotation((out_page.rotation + extra_rot) % 360)
+
+            for out_idx, item in enumerate(order):
+                record_bookmark(item, out_idx + 1)
 
             if needs_appearances:
                 ensure_need_appearances(out_doc)
 
         else:
-            # Per-page isolation: parse each source file once, rename widgets on a 1-page temp copy.
+            # Per-page isolation: open a fresh source document per page extraction because
+            # PyMuPDF's _do_widgets() mutates/clears indirect /AcroForm /Fields on the source
+            # document during insert_pdf().
             for out_idx, item in enumerate(order):
                 check_cancelled()
                 if item["isBlank"]:
@@ -1229,12 +1281,13 @@ def build_export_pdf(
                     file_id = item["fileId"]
                     page_idx = item["pageIdx"]
                     extra_rot = item["rotation"]
-                    src_doc = get_src_doc(file_id)
-                    with pymupdf.open() as tmp:
-                        tmp.insert_pdf(src_doc, from_page=page_idx, to_page=page_idx)
+                    entry = STORE.get(file_id)
+                    with open_pdf_entry(entry) as src_copy, pymupdf.open() as tmp:
+                        src_needs_appearances = has_need_appearances(src_copy)
+                        tmp.insert_pdf(src_copy, from_page=page_idx, to_page=page_idx)
                         prefix_widget_names(tmp, tmp[0], f"p{out_idx}", set())
                         if not needs_appearances and (
-                            has_need_appearances(src_doc)
+                            src_needs_appearances
                             or any(widget_missing_appearance(tmp, w) for w in (tmp[0].widgets() or ()))
                         ):
                             needs_appearances = True
@@ -1306,7 +1359,8 @@ def build_export_pdf(
                 save_kwargs["deflate_fonts"] = False
 
         if password:
-            owner_pw = secrets.token_urlsafe(32)
+            # Keep owner_pw <= 40 chars to satisfy PyMuPDF's Document.save() wrapper limit.
+            owner_pw = secrets.token_urlsafe(24)
             perms = (
                 pymupdf.PDF_PERM_ACCESSIBILITY
                 | pymupdf.PDF_PERM_PRINT
@@ -1321,9 +1375,44 @@ def build_export_pdf(
                 permissions=perms,
             )
 
-        pdf_out = out_doc.tobytes(**save_kwargs)
+        pdf_out = serialize_pdf_bytes(out_doc, save_kwargs)
 
     return pdf_out, warnings
+
+
+def serialize_pdf_bytes(doc: pymupdf.Document, save_kwargs: dict) -> bytes:
+    """Serialize doc to bytes, supporting AES-256 UTF-8 passwords up to 127 bytes.
+
+    PyMuPDF's Document.save() wrapper rejects passwords longer than 40 Python characters
+    even though MuPDF supports the full 127 UTF-8 byte AES-256 (R5/R6) limit.
+    """
+    user_pw = save_kwargs.get("user_pw")
+    owner_pw = save_kwargs.get("owner_pw")
+    if (user_pw and len(user_pw) > 40) or (owner_pw and len(owner_pw) > 40):
+        mupdf = pymupdf.mupdf
+        pdf = pymupdf._as_pdf_document(doc)
+        opts = mupdf.PdfWriteOptions()
+        opts.do_garbage = int(save_kwargs.get("garbage", 0))
+        opts.do_compress = int(bool(save_kwargs.get("deflate", False)))
+        opts.do_compress_images = int(bool(save_kwargs.get("deflate_images", False)))
+        opts.do_compress_fonts = int(bool(save_kwargs.get("deflate_fonts", False)))
+        opts.do_encrypt = int(save_kwargs["encryption"])
+        opts.permissions = int(save_kwargs.get("permissions", 0))
+        if owner_pw is not None:
+            opts.opwd_utf8_set_value(owner_pw)
+        elif user_pw is not None:
+            opts.opwd_utf8_set_value(user_pw)
+        if user_pw is not None:
+            opts.upwd_utf8_set_value(user_pw)
+        pdf.m_internal.resynth_required = 0
+        pymupdf.JM_embedded_clean(pdf)
+        pymupdf.JM_ensure_identity(pdf)
+        bio = io.BytesIO()
+        out = pymupdf.JM_new_output_fileptr(bio)
+        mupdf.pdf_write_document(pdf, out, opts)
+        out.fz_close_output()
+        return bio.getvalue()
+    return doc.tobytes(**save_kwargs)
 
 
 def _run_export_job(job_id: str, opts: dict, cancel_event: threading.Event) -> None:
