@@ -51,6 +51,8 @@ MIN_PAGE_DIM_PT = 36.0                   # 0.5 in
 MAX_PAGE_DIM_PT = 14400.0                # 200 in
 DEFAULT_JPEG_QUALITY = 88
 MAX_EXPORT_JOBS = 10
+MAX_ACTIVE_EXPORT_WORKERS = 2
+MAX_RASTER_CUMULATIVE_PIXELS = 500_000_000
 EXPORT_JOB_TTL_SECONDS = 300             # 5 min retention for finished jobs
 MAX_FILENAME_STEM_LEN = 180
 
@@ -453,6 +455,7 @@ class ExportJobStore:
 STORE = FileStore(MAX_SESSION_BYTES, MAX_PENDING_FILES, PENDING_TTL_SECONDS)
 THUMB_CACHE = ThumbCache(THUMB_CACHE_MAX_ENTRIES)
 EXPORT_JOBS = ExportJobStore(MAX_EXPORT_JOBS, EXPORT_JOB_TTL_SECONDS)
+EXPORT_WORKERS = threading.BoundedSemaphore(MAX_ACTIVE_EXPORT_WORKERS)
 
 
 def encode_pdf_string(text: str) -> str:
@@ -932,6 +935,7 @@ def validate_export_request(payload: dict) -> dict:
     zoom = dpi / 72.0
 
     validated_order: list[dict] = []
+    cumulative_pixels = 0
     for out_idx, item in enumerate(raw_order):
         if not isinstance(item, dict):
             raise ApiError(400, "invalid_order", "Malformed page entry.")
@@ -974,6 +978,13 @@ def validate_export_request(payload: dict) -> dict:
                             f"Output page {out_idx + 1} ({entry['name']} #{page_idx + 1}) exceeds the safe "
                             f"raster pixel limit at {dpi} DPI. Choose 300/600 DPI or Vector Flatten."
                         ),
+                    )
+                cumulative_pixels += int(px_w * px_h)
+                if cumulative_pixels > MAX_RASTER_CUMULATIVE_PIXELS:
+                    raise ApiError(
+                        413,
+                        "raster_memory_limit",
+                        "This raster export exceeds the cumulative memory safety limit. Lower the DPI or export fewer pages at a time.",
                     )
 
         validated_order.append(
@@ -1433,9 +1444,12 @@ def serialize_pdf_bytes(doc: pymupdf.Document, save_kwargs: dict) -> bytes:
 
 
 def _run_export_job(job_id: str, opts: dict, cancel_event: threading.Event) -> None:
-    if not EXPORT_JOBS.mark_running(job_id):
+    if not EXPORT_WORKERS.acquire(blocking=False):
+        EXPORT_JOBS.finish_error(job_id, "All local export workers are busy. Wait for an export to finish, then try again.")
         return
     try:
+        if not EXPORT_JOBS.mark_running(job_id):
+            return
         pdf_bytes, warnings = build_export_pdf(
             opts,
             cancel_event=cancel_event,
@@ -1451,6 +1465,8 @@ def _run_export_job(job_id: str, opts: dict, cancel_event: threading.Event) -> N
     except Exception:
         traceback.print_exc(file=sys.stderr)
         EXPORT_JOBS.finish_error(job_id, "An unexpected error occurred while exporting the PDF.")
+    finally:
+        EXPORT_WORKERS.release()
 
 
 def build_csp(nonce: str) -> str:
@@ -1842,6 +1858,9 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_export_start(self) -> None:
         payload = self._read_json()
         opts = validate_export_request(payload)
+        if not EXPORT_WORKERS.acquire(blocking=False):
+            raise ApiError(429, "workers_busy", "All local export workers are busy. Wait for an export to finish, then try again.")
+        EXPORT_WORKERS.release()
         job = EXPORT_JOBS.create(opts["filename"], len(opts["order"]))
         worker = threading.Thread(
             target=_run_export_job,

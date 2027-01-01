@@ -1760,6 +1760,7 @@
             <div id="dpiWarn" class="field-hint warn hidden" style="margin-top:8px;">
               600+ DPI uses significant RAM and creates very large files. 1200 DPI may exceed pixel limits on Letter/Legal pages.
             </div>
+            <div id="rasterEstimate" class="field-hint hidden" style="margin-top:6px;"></div>
           </div>
 
           <div class="check-list" style="margin-top:4px;">
@@ -2662,6 +2663,13 @@
       rasterOptionsWrap.classList.toggle('hidden', mode !== 'raster');
       const highDpi = mode === 'raster' && Number(dpiSelect.value) >= 600;
       dpiWarn.classList.toggle('hidden', !highDpi);
+      const rasterEstimate = document.getElementById('rasterEstimate');
+      const rasterPages = pages.filter(p => !p.isBlank).length;
+      const estimatedPixels = rasterPages * 612 * 792 * (Number(dpiSelect.value) / 72) ** 2;
+      rasterEstimate.classList.toggle('hidden', mode !== 'raster' || !highDpi);
+      rasterEstimate.textContent = mode === 'raster' && highDpi
+        ? `Approx. ${(estimatedPixels / 1_000_000).toFixed(0)} megapixels across ${rasterPages} selected pages. Large exports may be rejected; lower DPI or export fewer pages.`
+        : '';
     }
 
     function updatePasswordByteCounter() {
@@ -3736,7 +3744,7 @@
         setBusy(false);
         if (isNetworkError(err)) markDisconnected(true);
         hideModal(exportModal);
-        showToast(`Export failed: ${err.message}`, { tone: 'error', duration: 6000 });
+        showToast(`Export failed: ${err.message}${/memory|raster|worker/i.test(err.message) ? ' Try lower DPI, fewer pages, or retry after another export finishes.' : ''}`, { tone: 'error', duration: 7000 });
       }
     }
 
