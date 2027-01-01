@@ -43,14 +43,14 @@ Most online PDF mergers require uploading files to a third-party server, which i
 
 ### Windows (PowerShell)
 
-If you don't have Git or Python installed yet, install both via `winget` (restart PowerShell afterward so `PATH` updates):
+The launcher supports Python 3.9 or newer. Python 3.13 is the recommended version for a fresh Windows setup. If you don't have Git or Python installed yet, install both via `winget` (restart PowerShell afterward so `PATH` updates):
 
 ```powershell
 winget install -e --id Git.Git
 winget install -e --id Python.Python.3.13
 ```
 
-Clone and launch (creates a local `.venv`, installs `pymupdf` only when needed or when `requirements.txt` changes, and opens the browser):
+Clone and launch. On first run, the launcher creates a local `.venv` and installs the dependencies from `requirements.txt`; later runs reinstall only when that file changes. The app opens in your browser automatically:
 
 ```powershell
 git clone https://github.com/kalantry/pdf-combiner
