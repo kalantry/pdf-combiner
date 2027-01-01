@@ -1889,7 +1889,8 @@
   <div class="modal hidden" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
     <div class="dialog-card">
       <h2 id="exportModalTitle">Exporting PDF…</h2>
-      <p id="exportModalStatus" style="margin-bottom:4px;">Preparing pages…</p>
+      <p id="exportModalStatus" aria-live="polite" style="margin-bottom:4px;">Preparing pages…</p>
+      <p id="exportRetryHint" class="field-hint hidden" style="margin:0 0 10px;">Review the message and export settings, then try again. If it keeps failing, restart the local server and retry.</p>
       <div class="progress-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="exportProgressBar">
         <div class="progress-bar-fill" id="exportProgressFill"></div>
       </div>
@@ -2036,6 +2037,7 @@
     const exportModal = document.getElementById('exportModal');
     const exportModalTitle = document.getElementById('exportModalTitle');
     const exportModalStatus = document.getElementById('exportModalStatus');
+    const exportRetryHint = document.getElementById('exportRetryHint');
     const exportProgressBar = document.getElementById('exportProgressBar');
     const exportProgressFill = document.getElementById('exportProgressFill');
     const exportProgressPages = document.getElementById('exportProgressPages');
@@ -3524,8 +3526,9 @@
     }
 
     function resetExportModalUI(totalPages, modeLabel) {
-      exportModalTitle.textContent = 'Exporting PDF…';
-      exportModalStatus.textContent = `${modeLabel}…`;
+      exportModalTitle.textContent = 'Export queued';
+      exportModalStatus.textContent = `${modeLabel} is waiting to start…`;
+      exportRetryHint.classList.add('hidden');
       exportProgressFill.style.width = '0%';
       exportProgressBar.setAttribute('aria-valuenow', '0');
       exportProgressPages.textContent = `0 / ${totalPages}`;
@@ -3594,10 +3597,17 @@
         exportProgressPages.textContent = `${cur} / ${total}`;
         exportProgressPct.textContent = `${pct}%`;
 
-        if (st.state === 'running') {
-          exportModalStatus.textContent = activeExportCancelRequested
-            ? 'Cancelling export…'
-            : `${modeLabel} page ${Math.min(cur + 1, total)} of ${total}…`;
+        if (st.state === 'queued' || st.state === 'running' || st.state === 'cancelling') {
+          if (st.state === 'queued') {
+            exportModalTitle.textContent = 'Export queued';
+            exportModalStatus.textContent = `${modeLabel} is waiting to start…`;
+          } else if (st.state === 'cancelling' || activeExportCancelRequested) {
+            exportModalTitle.textContent = 'Cancelling export';
+            exportModalStatus.textContent = 'Stopping the export and cleaning up…';
+          } else {
+            exportModalTitle.textContent = 'Export in progress';
+            exportModalStatus.textContent = `${modeLabel} page ${Math.min(cur + 1, total)} of ${total}…`;
+          }
           activeExportPollTimer = setTimeout(() => pollExportJob(jobId, fallbackName, modeLabel), EXPORT_POLL_MS);
           return;
         }
@@ -3607,14 +3617,18 @@
         setBusy(false);
 
         if (st.state === 'cancelled') {
-          hideModal(exportModal);
-          showToast('Export cancelled.');
+          exportModalTitle.textContent = 'Export cancelled';
+          exportModalStatus.textContent = 'No PDF was downloaded. You can start a new export whenever you are ready.';
+          exportCancelBtn.classList.add('hidden');
+          exportCloseBtn.classList.remove('hidden');
+          exportCloseBtn.focus();
           return;
         }
 
         if (st.state === 'error') {
           exportModalTitle.textContent = 'Export Failed';
           exportModalStatus.textContent = st.error || 'An error occurred while exporting.';
+          exportRetryHint.classList.remove('hidden');
           exportCancelBtn.classList.add('hidden');
           exportCloseBtn.classList.remove('hidden');
           exportCloseBtn.focus();
@@ -3622,12 +3636,13 @@
         }
 
         if (st.state === 'done') {
-          exportModalStatus.textContent = 'Downloading PDF…';
+          exportModalTitle.textContent = 'Export complete';
+          exportModalStatus.textContent = 'Preparing your download…';
           const { dlName, size } = await downloadExportJob(jobId, st.filename || fallbackName);
           postExportLine.textContent = `Saved ${dlName} · ${formatBytes(size)}`;
           const warnings = Array.isArray(st.warnings) ? st.warnings : [];
           if (warnings.length > 0) {
-            exportModalTitle.textContent = 'Export Complete with Notes';
+            exportModalTitle.textContent = 'Export complete with notes';
             exportModalStatus.textContent = `Saved ${dlName} · ${formatBytes(size)}`;
             showExportWarnings(warnings);
             exportCancelBtn.classList.add('hidden');
@@ -3645,6 +3660,10 @@
         if (isNetworkError(err)) markDisconnected(true);
         exportModalTitle.textContent = 'Export Failed';
         exportModalStatus.textContent = err.message || 'Unable to reach local server.';
+        exportRetryHint.textContent = isNetworkError(err)
+          ? 'Restart the local server, reload this page, and try the export again.'
+          : 'Review the message and export settings, then try again. If it keeps failing, restart the local server and retry.';
+        exportRetryHint.classList.remove('hidden');
         exportCancelBtn.classList.add('hidden');
         exportCloseBtn.classList.remove('hidden');
         exportCloseBtn.focus();
@@ -3971,6 +3990,7 @@
     exportCancelBtn.addEventListener('click', async () => {
       if (!activeExportJobId) return;
       activeExportCancelRequested = true;
+      exportModalTitle.textContent = 'Cancelling export';
       exportCancelBtn.disabled = true;
       exportModalStatus.textContent = 'Cancelling export…';
       try {

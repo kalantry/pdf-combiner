@@ -288,7 +288,7 @@ class ExportJob:
     id: str
     filename: str
     total_pages: int
-    state: str = "running"
+    state: str = "queued"
     current_page: int = 0
     percent: int = 0
     warnings: list[str] = field(default_factory=list)
@@ -354,11 +354,23 @@ class ExportJobStore:
     def update_progress(self, job_id: str, current_page: int, total_pages: int) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
-            if job is None or job.state != "running":
+            if job is None or job.state not in ("running", "cancelling"):
                 return
             job.current_page = current_page
             job.total_pages = total_pages
             job.percent = int(min(100, round((current_page / max(total_pages, 1)) * 100)))
+
+    def mark_running(self, job_id: str) -> bool:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job.state != "queued":
+                return False
+            if job.cancel_event.is_set():
+                job.state = "cancelled"
+                job.finished_at = time.monotonic()
+                return False
+            job.state = "running"
+            return True
 
     def finish_success(self, job_id: str, pdf_bytes: bytes, warnings: list[str]) -> None:
         with self._lock:
@@ -407,7 +419,12 @@ class ExportJobStore:
             if job is None:
                 raise ApiError(404, "job_not_found", "Export job was not found or has expired.")
             job.cancel_event.set()
+            if job.state == "queued":
+                job.state = "cancelled"
+                job.finished_at = time.monotonic()
+                return "cancelled"
             if job.state == "running":
+                job.state = "cancelling"
                 return "cancelling"
             return job.state
 
@@ -1416,6 +1433,8 @@ def serialize_pdf_bytes(doc: pymupdf.Document, save_kwargs: dict) -> bytes:
 
 
 def _run_export_job(job_id: str, opts: dict, cancel_event: threading.Event) -> None:
+    if not EXPORT_JOBS.mark_running(job_id):
+        return
     try:
         pdf_bytes, warnings = build_export_pdf(
             opts,
