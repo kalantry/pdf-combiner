@@ -357,6 +357,58 @@ class LiveServerTestCase(unittest.TestCase):
 
 
 class TestPDFEngine(LiveServerTestCase):
+    def test_00_export_temp_file_streaming_and_download_cleanup(self) -> None:
+        pdf_bytes = make_pdf_bytes([(612, 792, 0, "Disk-backed export")])
+        _, _, uploaded = self._upload_pdf(pdf_bytes, "disk_export.pdf")
+        status, _, response = self._post_json(
+            "/export/start",
+            {"order": [{"fileId": uploaded["fileId"], "pageIdx": 0, "rotation": 0}]},
+        )
+        self.assertEqual(status, 200)
+        job_id = json.loads(response)["jobId"]
+        deadline = time.monotonic() + 10
+        job = None
+        while time.monotonic() < deadline:
+            with app.EXPORT_JOBS._lock:
+                job = app.EXPORT_JOBS._jobs.get(job_id)
+                if job and job.state == "done":
+                    break
+            time.sleep(0.01)
+        self.assertIsNotNone(job)
+        self.assertEqual(job.state, "done")
+        output_path = job.output_path
+        self.assertTrue(output_path)
+        self.assertTrue(Path(output_path).is_file())
+        self.assertGreater(Path(output_path).stat().st_size, 0)
+        status, headers, data = self._post_json("/export/download", {"jobId": job_id})
+        self.assertEqual(status, 200)
+        self.assertTrue(data.startswith(b"%PDF-"))
+        self.assertEqual(int(headers["Content-Length"]), len(data))
+        deadline = time.monotonic() + 1
+        while Path(output_path).exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertFalse(Path(output_path).exists())
+
+    def test_00_export_temp_file_cleanup_on_cancel_and_expiry(self) -> None:
+        store = app.ExportJobStore(max_jobs=4, ttl_seconds=0.01)
+        cancelled = store.create("cancelled.pdf", 1)
+        cancel_path = Path(self.tmpdir.name) / "cancelled-export.pdf"
+        cancel_path.write_bytes(b"%PDF-test")
+        cancelled.output_path = str(cancel_path)
+        cancelled.state = "running"
+        store.finish_cancelled(cancelled.id)
+        self.assertFalse(cancel_path.exists())
+
+        expired = store.create("expired.pdf", 1)
+        expiry_path = Path(self.tmpdir.name) / "expired-export.pdf"
+        expiry_path.write_bytes(b"%PDF-test")
+        store.finish_success(expired.id, str(expiry_path), [])
+        self.assertTrue(expiry_path.exists())
+        time.sleep(0.02)
+        with self.assertRaises(app.ApiError):
+            store.get_status(expired.id)
+        self.assertFalse(expiry_path.exists())
+
     # 1. Security & Route Hygiene
     def test_01_security_and_route_hygiene(self) -> None:
         for forbidden_path in ("/app.py", "/.git/config", "/README.md"):
@@ -952,7 +1004,7 @@ class TestPDFEngine(LiveServerTestCase):
         _, _, uploaded = self._upload_pdf(pdf_bytes, "mid_cancel.pdf")
         entered = threading.Event()
 
-        def slow_build(opts, cancel_event=None, progress_cb=None):
+        def slow_build(opts, cancel_event=None, progress_cb=None, output_path=None):
             progress_cb(2, len(opts["order"]))
             entered.set()
             if not cancel_event.wait(timeout=5):

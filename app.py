@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import base64
 import collections
 import contextlib
@@ -14,6 +15,7 @@ import secrets
 import socket
 import sys
 import threading
+import tempfile
 import time
 import traceback
 import urllib.parse
@@ -294,7 +296,7 @@ class ExportJob:
     current_page: int = 0
     percent: int = 0
     warnings: list[str] = field(default_factory=list)
-    output_bytes: bytes | None = None
+    output_path: str | None = None
     output_size: int = 0
     error: str = ""
     cancel_event: threading.Event = field(default_factory=threading.Event)
@@ -310,6 +312,26 @@ class ExportJobStore:
         self._jobs: dict[str, ExportJob] = {}
         self._max_jobs = max_jobs
         self._ttl_seconds = ttl_seconds
+        self._temp_dir = Path(tempfile.gettempdir())
+        self._temp_prefix = "pdf-combiner-export-"
+
+    def cleanup_stale_files(self, max_age_seconds: float = 86400) -> None:
+        cutoff = time.time() - max_age_seconds
+        for path in self._temp_dir.glob(f"{self._temp_prefix}*.pdf"):
+            try:
+                if path.stat().st_mtime < cutoff:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def _delete_output_locked(self, job: ExportJob) -> None:
+        path = job.output_path
+        job.output_path = None
+        if path:
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _prune_locked(self) -> None:
         now = time.monotonic()
@@ -320,7 +342,7 @@ class ExportJobStore:
         ]
         for jid in expired:
             job = self._jobs.pop(jid)
-            job.output_bytes = None
+            self._delete_output_locked(job)
 
     def create(self, filename: str, total_pages: int) -> ExportJob:
         with self._lock:
@@ -374,14 +396,21 @@ class ExportJobStore:
             job.state = "running"
             return True
 
-    def finish_success(self, job_id: str, pdf_bytes: bytes, warnings: list[str]) -> None:
+    def finish_success(self, job_id: str, output_path: str, warnings: list[str]) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:
+                try:
+                    Path(output_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
                 return
             if job.cancel_event.is_set():
                 job.state = "cancelled"
-                job.output_bytes = None
+                try:
+                    Path(output_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
                 job.output_size = 0
                 job.finished_at = time.monotonic()
                 return
@@ -389,8 +418,8 @@ class ExportJobStore:
             job.current_page = job.total_pages
             job.percent = 100
             job.warnings = list(warnings)
-            job.output_bytes = pdf_bytes
-            job.output_size = len(pdf_bytes)
+            job.output_path = output_path
+            job.output_size = Path(output_path).stat().st_size
             job.finished_at = time.monotonic()
 
     def finish_cancelled(self, job_id: str) -> None:
@@ -399,7 +428,7 @@ class ExportJobStore:
             if job is None:
                 return
             job.state = "cancelled"
-            job.output_bytes = None
+            self._delete_output_locked(job)
             job.output_size = 0
             job.finished_at = time.monotonic()
 
@@ -410,7 +439,7 @@ class ExportJobStore:
                 return
             job.state = "error"
             job.error = message
-            job.output_bytes = None
+            self._delete_output_locked(job)
             job.output_size = 0
             job.finished_at = time.monotonic()
 
@@ -430,31 +459,34 @@ class ExportJobStore:
                 return "cancelling"
             return job.state
 
-    def take_download(self, job_id: str) -> tuple[bytes, str]:
+    def take_download(self, job_id: str) -> tuple[str, str, int]:
         with self._lock:
             self._prune_locked()
             job = self._jobs.get(job_id)
             if job is None:
                 raise ApiError(404, "job_not_found", "Export job was not found or has expired.")
-            if job.state != "done" or job.output_bytes is None:
+            if job.state != "done" or job.output_path is None:
                 raise ApiError(409, "job_not_ready", f"Export job is not ready to download (state: {job.state}).")
-            data = job.output_bytes
+            path = job.output_path
             filename = job.filename
-            job.output_bytes = None
+            size = job.output_size
+            job.output_path = None
             self._jobs.pop(job_id, None)
-            return data, filename
+            return path, filename, size
 
     def clear(self) -> None:
         with self._lock:
             for job in self._jobs.values():
                 job.cancel_event.set()
-                job.output_bytes = None
+                self._delete_output_locked(job)
             self._jobs.clear()
 
 
 STORE = FileStore(MAX_SESSION_BYTES, MAX_PENDING_FILES, PENDING_TTL_SECONDS)
 THUMB_CACHE = ThumbCache(THUMB_CACHE_MAX_ENTRIES)
 EXPORT_JOBS = ExportJobStore(MAX_EXPORT_JOBS, EXPORT_JOB_TTL_SECONDS)
+EXPORT_JOBS.cleanup_stale_files()
+atexit.register(EXPORT_JOBS.clear)
 EXPORT_WORKERS = threading.BoundedSemaphore(MAX_ACTIVE_EXPORT_WORKERS)
 
 
@@ -1083,7 +1115,8 @@ def build_export_pdf(
     opts: dict,
     cancel_event: threading.Event | None = None,
     progress_cb=None,
-) -> tuple[bytes, list[str]]:
+    output_path: str | None = None,
+) -> tuple[str | bytes, list[str]]:
     """Assemble and serialize the output PDF according to validated export options."""
     order: list[dict] = opts["order"]
     mode: str = opts["formMode"]
@@ -1430,7 +1463,11 @@ def build_export_pdf(
                 permissions=perms,
             )
 
-        pdf_out = serialize_pdf_bytes(out_doc, save_kwargs)
+        if output_path is None:
+            pdf_out = serialize_pdf_bytes(out_doc, save_kwargs)
+        else:
+            serialize_pdf_file(out_doc, output_path, save_kwargs)
+            pdf_out = output_path
 
     return pdf_out, warnings
 
@@ -1470,6 +1507,33 @@ def serialize_pdf_bytes(doc: pymupdf.Document, save_kwargs: dict) -> bytes:
     return doc.tobytes(**save_kwargs)
 
 
+def serialize_pdf_file(doc: pymupdf.Document, path: str, save_kwargs: dict) -> None:
+    user_pw = save_kwargs.get("user_pw")
+    owner_pw = save_kwargs.get("owner_pw")
+    if (user_pw and len(user_pw) > 40) or (owner_pw and len(owner_pw) > 40):
+        mupdf = pymupdf.mupdf
+        pdf = pymupdf._as_pdf_document(doc)
+        opts = mupdf.PdfWriteOptions()
+        opts.do_garbage = int(save_kwargs.get("garbage", 0))
+        opts.do_compress = int(bool(save_kwargs.get("deflate", False)))
+        opts.do_compress_images = int(bool(save_kwargs.get("deflate_images", False)))
+        opts.do_compress_fonts = int(bool(save_kwargs.get("deflate_fonts", False)))
+        opts.do_encrypt = int(save_kwargs["encryption"])
+        opts.permissions = int(save_kwargs.get("permissions", 0))
+        opts.opwd_utf8_set_value(owner_pw or user_pw)
+        if user_pw is not None:
+            opts.upwd_utf8_set_value(user_pw)
+        pdf.m_internal.resynth_required = 0
+        pymupdf.JM_embedded_clean(pdf)
+        pymupdf.JM_ensure_identity(pdf)
+        with open(path, "wb") as output_file:
+            output = pymupdf.JM_new_output_fileptr(output_file)
+            mupdf.pdf_write_document(pdf, output, opts)
+            output.fz_close_output()
+        return
+    doc.save(path, **save_kwargs)
+
+
 def _run_export_job(job_id: str, opts: dict, cancel_event: threading.Event) -> None:
     if not EXPORT_WORKERS.acquire(blocking=False):
         EXPORT_JOBS.finish_error(job_id, "All local export workers are busy. Wait for an export to finish, then try again.")
@@ -1477,19 +1541,30 @@ def _run_export_job(job_id: str, opts: dict, cancel_event: threading.Event) -> N
     try:
         if not EXPORT_JOBS.mark_running(job_id):
             return
-        pdf_bytes, warnings = build_export_pdf(
+        fd, output_path = tempfile.mkstemp(prefix="pdf-combiner-export-", suffix=".pdf")
+        os.close(fd)
+        _, warnings = build_export_pdf(
             opts,
             cancel_event=cancel_event,
             progress_cb=lambda cur, total: EXPORT_JOBS.update_progress(job_id, cur, total),
+            output_path=output_path,
         )
-        EXPORT_JOBS.finish_success(job_id, pdf_bytes, warnings)
+        EXPORT_JOBS.finish_success(job_id, output_path, warnings)
     except _ExportCancelled:
+        if "output_path" in locals():
+            Path(output_path).unlink(missing_ok=True)
         EXPORT_JOBS.finish_cancelled(job_id)
     except ApiError as err:
+        if "output_path" in locals():
+            Path(output_path).unlink(missing_ok=True)
         EXPORT_JOBS.finish_error(job_id, err.message)
     except pymupdf.FileDataError:
+        if "output_path" in locals():
+            Path(output_path).unlink(missing_ok=True)
         EXPORT_JOBS.finish_error(job_id, "One of the PDF files could not be processed.")
     except Exception:
+        if "output_path" in locals():
+            Path(output_path).unlink(missing_ok=True)
         traceback.print_exc(file=sys.stderr)
         EXPORT_JOBS.finish_error(job_id, "An unexpected error occurred while exporting the PDF.")
     finally:
@@ -1588,6 +1663,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if data:
             self.wfile.write(data)
+
+    def _send_file(self, path: str, size: int, content_type: str, extra_headers: dict[str, str] | None = None) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        if extra_headers:
+            for key, value in extra_headers.items():
+                self.send_header(key, value)
+        self.end_headers()
+        try:
+            with open(path, "rb") as source:
+                while chunk := source.read(1024 * 1024):
+                    self.wfile.write(chunk)
+        finally:
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _send_json(self, status: int, obj: dict) -> None:
         self._send_bytes(status, json.dumps(obj).encode("utf-8"), "application/json; charset=utf-8")
@@ -1902,10 +1999,10 @@ class Handler(BaseHTTPRequestHandler):
         job_id = payload.get("jobId")
         if not isinstance(job_id, str) or not job_id:
             raise ApiError(400, "invalid_request", "Missing jobId.")
-        pdf_bytes, filename = EXPORT_JOBS.take_download(job_id)
-        self._send_bytes(
-            200,
-            pdf_bytes,
+        output_path, filename, output_size = EXPORT_JOBS.take_download(job_id)
+        self._send_file(
+            output_path,
+            output_size,
             "application/pdf",
             {"Content-Disposition": build_content_disposition(filename)},
         )
