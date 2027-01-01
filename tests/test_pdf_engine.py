@@ -729,6 +729,28 @@ class TestPDFEngine(LiveServerTestCase):
         self.assertEqual(st_huge, 400)
         self.assertEqual(json.loads(body_huge.decode("utf-8")).get("error"), "page_too_large")
 
+    def test_06b_selective_raster_page_ranges(self) -> None:
+        pdf_bytes = make_pdf_bytes([(612, 792, 0, f"Page {i}") for i in range(3)])
+        _, _, uploaded = self._upload_pdf(pdf_bytes, "selective.pdf")
+        payload = {
+            "order": [{"fileId": uploaded["fileId"], "pageIdx": i, "rotation": 0} for i in range(3)],
+            "formMode": "raster",
+            "dpi": 150,
+            "rasterFormat": "jpeg",
+            "jpegQuality": 70,
+            "rasterOverrides": "2:300/95",
+        }
+        opts = app.validate_export_request(payload)
+        self.assertEqual([item["rasterDpi"] for item in opts["order"]], [150, 300, 150])
+        self.assertEqual([item["rasterJpegQuality"] for item in opts["order"]], [70, 95, 70])
+        _, output_bytes, _ = self._run_async_export(payload)
+        with pymupdf.open(stream=output_bytes, filetype="pdf") as out_doc:
+            image_widths = []
+            for page in out_doc:
+                image_xref = page.get_images(full=True)[0][0]
+                image_widths.append(out_doc.extract_image(image_xref)["width"])
+        self.assertEqual(image_widths[1], image_widths[0] * 2)
+
     # 7. Privacy & Metadata
     def test_07_privacy_metadata_embedded_and_bookmarks(self) -> None:
         xmp_xml = (

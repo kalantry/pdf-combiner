@@ -921,6 +921,28 @@ def validate_export_request(payload: dict) -> dict:
     if jpeg_quality < 1 or jpeg_quality > 100:
         raise ApiError(400, "invalid_quality", "jpegQuality must be between 1 and 100.")
 
+    raw_overrides = payload.get("rasterOverrides", "")
+    if not isinstance(raw_overrides, str):
+        raise ApiError(400, "invalid_raster_overrides", "Selective raster settings must be text.")
+    raster_overrides: dict[int, dict[str, int]] = {}
+    if raw_overrides.strip():
+        for part in raw_overrides.split(";"):
+            match = re.fullmatch(r"\s*(\d+)(?:\s*-\s*(\d+))?\s*:\s*(\d+)(?:\s*/\s*(\d+))?\s*", part)
+            if not match:
+                raise ApiError(400, "invalid_raster_overrides", "Use page ranges like 1-3:600/90;8:300/80 (page range:DPI/JPEG quality).")
+            first = int(match.group(1))
+            last = int(match.group(2) or first)
+            override_dpi = int(match.group(3))
+            override_quality = int(match.group(4) or jpeg_quality)
+            if first < 1 or last < first or last > len(raw_order):
+                raise ApiError(400, "invalid_raster_overrides", f"Raster override page ranges must be within 1-{len(raw_order)} and in ascending order.")
+            if override_dpi not in ALLOWED_DPIS or not 1 <= override_quality <= 100:
+                raise ApiError(400, "invalid_raster_overrides", "Override DPI must be 150, 300, 600, or 1200; JPEG quality must be 1-100.")
+            for page_number in range(first, last + 1):
+                if page_number in raster_overrides:
+                    raise ApiError(400, "invalid_raster_overrides", "Selective raster page ranges cannot overlap.")
+                raster_overrides[page_number] = {"dpi": override_dpi, "jpegQuality": override_quality}
+
     password = payload.get("password", "")
     if not isinstance(password, str):
         raise ApiError(400, "invalid_password", "Password must be text.")
@@ -932,8 +954,6 @@ def validate_export_request(payload: dict) -> dict:
         )
 
     filename = sanitize_output_filename(payload.get("outputFilename") or payload.get("filename"))
-    zoom = dpi / 72.0
-
     validated_order: list[dict] = []
     cumulative_pixels = 0
     for out_idx, item in enumerate(raw_order):
@@ -964,22 +984,24 @@ def validate_export_request(payload: dict) -> dict:
         if page_idx < 0 or page_idx >= entry["page_count"]:
             raise ApiError(400, "invalid_order", "Page index out of range.")
 
+        resolved = raster_overrides.get(out_idx + 1, {"dpi": dpi, "jpegQuality": jpeg_quality})
+        item_dpi = resolved["dpi"]
         if mode == "raster":
             pages_meta = (entry.get("meta") or {}).get("pages") or []
             if page_idx < len(pages_meta):
                 pm = pages_meta[page_idx]
-                px_w = pm["widthPt"] * zoom
-                px_h = pm["heightPt"] * zoom
-                if px_w * px_h > MAX_PIXELS:
+                px_w = pm["widthPt"] * item_dpi / 72.0
+                px_h = pm["heightPt"] * item_dpi / 72.0
+                if math.ceil(px_w) * math.ceil(px_h) > MAX_PIXELS:
                     raise ApiError(
                         400,
                         "page_too_large",
                         (
                             f"Output page {out_idx + 1} ({entry['name']} #{page_idx + 1}) exceeds the safe "
-                            f"raster pixel limit at {dpi} DPI. Choose 300/600 DPI or Vector Flatten."
+                            f"raster pixel limit at {item_dpi} DPI. Choose a lower DPI or Vector Flatten."
                         ),
                     )
-                cumulative_pixels += int(px_w * px_h)
+                cumulative_pixels += math.ceil(px_w) * math.ceil(px_h)
                 if cumulative_pixels > MAX_RASTER_CUMULATIVE_PIXELS:
                     raise ApiError(
                         413,
@@ -993,6 +1015,8 @@ def validate_export_request(payload: dict) -> dict:
                 "fileId": file_id,
                 "pageIdx": page_idx,
                 "rotation": extra_rot,
+                "rasterDpi": item_dpi,
+                "rasterJpegQuality": resolved["jpegQuality"],
             }
         )
 
@@ -1003,6 +1027,7 @@ def validate_export_request(payload: dict) -> dict:
         "dpi": dpi,
         "rasterFormat": raster_format,
         "jpegQuality": jpeg_quality,
+        "rasterOverrides": raster_overrides,
         "grayscale": bool(payload.get("grayscale", False)),
         "stripMeta": bool(payload.get("stripMeta", True)),
         "stripEmbedded": bool(payload.get("stripEmbedded", False)),
@@ -1072,7 +1097,6 @@ def build_export_pdf(
     add_bookmarks: bool = opts["addBookmarks"]
     compress: bool = opts["compress"]
     password: str = opts["password"]
-    zoom = dpi / 72.0
     total_pages = len(order)
 
     warnings = _collect_initial_warnings(order, mode, strip_embedded)
@@ -1122,18 +1146,21 @@ def build_export_pdf(
                     file_id = item["fileId"]
                     page_idx = item["pageIdx"]
                     extra_rot = item["rotation"]
+                    page_dpi = item.get("rasterDpi", dpi)
+                    page_quality = item.get("rasterJpegQuality", jpeg_quality)
+                    zoom = page_dpi / 72.0
                     entry = STORE.get(file_id)
                     src_page = get_src_doc(file_id)[page_idx]
                     rect = src_page.rect
                     px_w = rect.width * zoom
                     px_h = rect.height * zoom
-                    if px_w * px_h > MAX_PIXELS:
+                    if math.ceil(px_w) * math.ceil(px_h) > MAX_PIXELS:
                         raise ApiError(
                             400,
                             "page_too_large",
                             (
                                 f"Output page {out_idx + 1} ({entry['name']} #{page_idx + 1}) exceeds the safe "
-                                f"raster pixel limit at {dpi} DPI. Choose 300/600 DPI or Vector Flatten."
+                                f"raster pixel limit at {page_dpi} DPI. Choose a lower DPI or Vector Flatten."
                             ),
                         )
                     pix = None
@@ -1146,7 +1173,7 @@ def build_export_pdf(
                             alpha=False,
                         )
                         if raster_format == "jpeg":
-                            img_bytes = pix.tobytes("jpeg", jpg_quality=jpeg_quality)
+                            img_bytes = pix.tobytes("jpeg", jpg_quality=page_quality)
                         else:
                             img_bytes = pix.tobytes("png")
                         new_page = out_doc.new_page(width=rect.width, height=rect.height)

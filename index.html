@@ -1753,6 +1753,12 @@
                 </select>
               </div>
             </div>
+            <div class="field" style="margin-top:8px;">
+              <label class="field-label" for="rasterOverridesInput">Selective Page Raster Settings</label>
+              <input type="text" id="rasterOverridesInput" placeholder="1-3:600/90; 8:300/80" aria-describedby="rasterOverridesHint rasterOverridesError" autocomplete="off">
+              <div id="rasterOverridesHint" class="field-hint">Output page range:DPI/JPEG quality. Unlisted pages use the settings above.</div>
+              <div id="rasterOverridesError" class="field-hint warn hidden" role="alert"></div>
+            </div>
             <label class="check-row" style="margin-top:8px;">
               <input type="checkbox" id="grayscaleCheck">
               <span>Grayscale output</span>
@@ -2000,6 +2006,8 @@
     const rasterOptionsWrap = document.getElementById('rasterOptionsWrap');
     const dpiSelect = document.getElementById('dpiSelect');
     const rasterFormat = document.getElementById('rasterFormat');
+    const rasterOverridesInput = document.getElementById('rasterOverridesInput');
+    const rasterOverridesError = document.getElementById('rasterOverridesError');
     const grayscaleCheck = document.getElementById('grayscaleCheck');
     const dpiWarn = document.getElementById('dpiWarn');
     const stripMeta = document.getElementById('stripMeta');
@@ -2665,11 +2673,49 @@
       dpiWarn.classList.toggle('hidden', !highDpi);
       const rasterEstimate = document.getElementById('rasterEstimate');
       const rasterPages = pages.filter(p => !p.isBlank).length;
-      const estimatedPixels = rasterPages * 612 * 792 * (Number(dpiSelect.value) / 72) ** 2;
+      const estimatedPixels = pages.reduce((sum, p, idx) => {
+        if (p.isBlank) return sum;
+        const override = parseRasterOverrideForPage(rasterOverridesInput.value, idx + 1);
+        const pageDpi = override?.dpi || Number(dpiSelect.value);
+        return sum + Math.ceil((p.widthPt || 612) * pageDpi / 72) * Math.ceil((p.heightPt || 792) * pageDpi / 72);
+      }, 0);
       rasterEstimate.classList.toggle('hidden', mode !== 'raster' || !highDpi);
       rasterEstimate.textContent = mode === 'raster' && highDpi
         ? `Approx. ${(estimatedPixels / 1_000_000).toFixed(0)} megapixels across ${rasterPages} selected pages. Large exports may be rejected; lower DPI or export fewer pages.`
         : '';
+      const overrideResult = validateRasterOverrides(rasterOverridesInput.value, pages.length);
+      rasterOverridesError.textContent = overrideResult.error;
+      rasterOverridesError.classList.toggle('hidden', !overrideResult.error || mode !== 'raster');
+    }
+
+    function validateRasterOverrides(raw, maxPage) {
+      if (!raw.trim()) return { error: '' };
+      const seen = new Set();
+      for (const part of raw.split(';')) {
+        const match = part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?\s*:\s*(\d+)(?:\s*\/\s*(\d+))?$/);
+        if (!match) return { error: 'Use ranges like 1-3:600/90; 8:300/80.' };
+        const first = Number(match[1]);
+        const last = Number(match[2] || first);
+        const dpiValue = Number(match[3]);
+        const qualityValue = Number(match[4] || 88);
+        if (first < 1 || last < first || last > maxPage) return { error: `Page ranges must be within 1-${maxPage}.` };
+        if (![150, 300, 600, 1200].includes(dpiValue) || qualityValue < 1 || qualityValue > 100) return { error: 'Use DPI 150, 300, 600, or 1200 and JPEG quality 1-100.' };
+        for (let page = first; page <= last; page += 1) {
+          if (seen.has(page)) return { error: 'Page ranges cannot overlap.' };
+          seen.add(page);
+        }
+      }
+      return { error: '' };
+    }
+
+    function parseRasterOverrideForPage(raw, targetPage) {
+      for (const part of raw.split(';')) {
+        const match = part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?\s*:\s*(\d+)(?:\s*\/\s*(\d+))?$/);
+        if (match && targetPage >= Number(match[1]) && targetPage <= Number(match[2] || match[1])) {
+          return { dpi: Number(match[3]), quality: Number(match[4] || 88) };
+        }
+      }
+      return null;
     }
 
     function updatePasswordByteCounter() {
@@ -3680,6 +3726,13 @@
 
     async function runExport(targetPages) {
       if (isBusy || targetPages.length === 0) return;
+      const rasterOverrideCheck = validateRasterOverrides(rasterOverridesInput.value, targetPages.length);
+      if (formMode.value === 'raster' && rasterOverrideCheck.error) {
+        rasterOverridesError.textContent = rasterOverrideCheck.error;
+        rasterOverridesError.classList.remove('hidden');
+        rasterOverridesInput.focus();
+        return;
+      }
 
       // Flush any deferred deletes that are no longer needed before starting export
       if (encryptCheck.checked) {
@@ -3724,6 +3777,7 @@
             formMode: mode,
             fieldScope: fieldScope.value,
             dpi,
+            rasterOverrides: mode === 'raster' ? rasterOverridesInput.value : '',
             rasterFormat: rasterFormat.value,
             grayscale: grayscaleCheck.checked,
             stripMeta: stripMeta.checked,
