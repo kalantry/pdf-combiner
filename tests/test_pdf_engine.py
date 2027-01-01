@@ -3,6 +3,7 @@ from __future__ import annotations
 import concurrent.futures
 import http.client
 import json
+from unittest import mock
 import re
 import sys
 import tempfile
@@ -945,6 +946,56 @@ class TestPDFEngine(LiveServerTestCase):
         for idx, (status, data) in enumerate(results):
             self.assertEqual(status, 200, f"Thumb {idx} failed with status {status}")
             self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"), f"Thumb {idx} not a valid PNG")
+
+    def test_11_mid_job_export_cancellation(self) -> None:
+        pdf_bytes = make_pdf_bytes([(612, 792, 0, f"Cancel page {i}") for i in range(6)])
+        _, _, uploaded = self._upload_pdf(pdf_bytes, "mid_cancel.pdf")
+        entered = threading.Event()
+
+        def slow_build(opts, cancel_event=None, progress_cb=None):
+            progress_cb(2, len(opts["order"]))
+            entered.set()
+            if not cancel_event.wait(timeout=5):
+                raise AssertionError("Cancellation was not delivered to the running export")
+            raise app._ExportCancelled()
+
+        payload = {
+            "order": [{"fileId": uploaded["fileId"], "pageIdx": i, "rotation": 0} for i in range(6)],
+            "formMode": "editable",
+        }
+        with mock.patch.object(app, "build_export_pdf", side_effect=slow_build):
+            status, _, start_body = self._post_json("/export/start", payload)
+            self.assertEqual(status, 200)
+            job_id = json.loads(start_body)["jobId"]
+            self.assertTrue(entered.wait(timeout=5), "Export worker never reached its mid-job checkpoint")
+            status, _, cancel_body = self._post_json("/export/cancel", {"jobId": job_id})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(cancel_body)["state"], "cancelling")
+            deadline = time.monotonic() + 5
+            final_state = ""
+            while time.monotonic() < deadline:
+                status, _, body = self._request("GET", f"/export/status?jobId={urllib.parse.quote(job_id)}")
+                self.assertEqual(status, 200)
+                final_state = json.loads(body)["state"]
+                if final_state in ("cancelled", "error"):
+                    break
+                time.sleep(0.01)
+        self.assertEqual(final_state, "cancelled")
+
+    def test_12_oversized_cumulative_raster_rejected(self) -> None:
+        page_count = 36
+        pdf_bytes = make_pdf_bytes([(612, 792, 0, f"Cumulative page {i}") for i in range(page_count)])
+        _, _, uploaded = self._upload_pdf(pdf_bytes, "cumulative_raster.pdf")
+        status, _, body = self._post_json(
+            "/export/start",
+            {
+                "order": [{"fileId": uploaded["fileId"], "pageIdx": i, "rotation": 0} for i in range(page_count)],
+                "formMode": "raster",
+                "dpi": 600,
+            },
+        )
+        self.assertEqual(status, 413)
+        self.assertEqual(json.loads(body)["error"], "raster_memory_limit")
 
 
 if __name__ == "__main__":
