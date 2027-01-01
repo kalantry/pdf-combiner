@@ -1712,6 +1712,13 @@
         <!-- Export Settings -->
         <section class="inspector-section" aria-labelledby="exportHeading">
           <h2 class="section-title" id="exportHeading">Export Settings</h2>
+          <details class="field" style="margin-bottom:10px;">
+            <summary class="field-label" style="cursor:pointer;">Export Presets</summary>
+            <div class="field-hint">Stored in this browser only.</div>
+            <div class="raster-grid"><select id="presetSelect" aria-label="Saved export presets"><option value="">Choose preset…</option></select><button id="applyPresetBtn" type="button" class="btn-secondary btn-sm">Apply</button></div>
+            <div class="raster-grid" style="margin-top:6px;"><input id="presetNameInput" type="text" maxlength="60" placeholder="Preset name" aria-label="Preset name"><button id="savePresetBtn" type="button" class="btn-ghost btn-sm">Save / overwrite</button></div>
+            <div class="raster-grid" style="margin-top:6px;"><button id="renamePresetBtn" type="button" class="btn-ghost btn-sm">Rename selected</button><button id="deletePresetBtn" type="button" class="btn-danger-ghost btn-sm">Delete selected</button></div>
+          </details>
           <div class="field">
             <label class="field-label" for="presetSelect">Export Presets</label>
             <div class="raster-grid">
