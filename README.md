@@ -19,7 +19,11 @@ Most online PDF mergers require uploading files to a third-party server, which i
   * *Editable (default):* Keeps text fields, radio buttons, checkboxes, and comments editable with searchable text. Choose **Per page** isolation (safest when duplicating the same form) or **Per file** isolation (keeps multi-page linked fields connected within each copy).
   * *Vector Flatten (`bake`):* Locks form selections and comments permanently into vector graphics while keeping text searchable.
   * *Rasterize:* Converts each page to a static image at `150`, `300`, `600`, or `1200 DPI` in **JPEG** or **PNG** (with optional **Grayscale**). Removes selectable text and interactive forms.
-* **Privacy & output options:** Strip document metadata (`Info` + `XMP`), strip embedded files & document-level JavaScript, add top-level source bookmarks, toggle compression, choose a custom output filename (auto-sanitized with `.pdf`), and optionally encrypt with AES-256 (passwords up to **127 UTF-8 bytes**).
+* **Raster controls:** Rasterize at `150`, `300`, `600`, or `1200 DPI` with JPEG/PNG and optional grayscale. Selective output-page overrides use `1-3:600/90; 8:300/80` (range:DPI/JPEG quality); page and cumulative pixel safeguards reject unsafe exports.
+* **Watermarks, numbering & TOCs:** Add diagonal/header/footer text watermarks with opacity, page numbering using `{n}` and `{total}`, source-file bookmarks, or remapped source PDF TOCs.
+* **Privacy & output options:** Strip document Info/XMP metadata, embedded files, JavaScript, page/annotation actions and attachment annotations. Choose compression and a sanitized filename; optionally encrypt with AES-256 (up to **127 UTF-8 bytes**).
+* **Export presets:** Save, apply, rename, or delete settings presets in browser `localStorage`. Presets remain in that browser and are not sent to the local server.
+* **Managed exports:** Jobs report progress and support cancellation. Completed PDFs are written to temporary files, streamed on download, and cleaned up on download, failure, cancellation, expiry, clear, and normal server shutdown. Stale files older than one day are removed at startup.
 * **Async export & Export Selected Only:** Non-blocking export progress bar with real-time page counts, cooperative **Cancel**, and an option to export only selected pages. Includes **System / Light / Dark** theme support.
 
 ## Caveats & Honest Notes
@@ -37,6 +41,7 @@ Most online PDF mergers require uploading files to a third-party server, which i
 * **Shift + Click (Select mode):** Select a range of pages.
 * **Ctrl / Cmd + Click (Select mode):** Toggle individual pages in the selection.
 * **?:** Toggle the keyboard shortcuts overlay.
+* **Enter / Space on a page card:** Open its preview.
 * **Esc:** Close open modals, exit Select mode, or close the mobile inspector drawer.
 
 ## Quick Start
