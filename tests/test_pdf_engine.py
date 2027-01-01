@@ -1049,6 +1049,38 @@ class TestPDFEngine(LiveServerTestCase):
         self.assertEqual(status, 413)
         self.assertEqual(json.loads(body)["error"], "raster_memory_limit")
 
+    def test_13_watermark_page_numbers_and_source_toc_mapping(self) -> None:
+        with pymupdf.open() as source:
+            for idx in range(3):
+                page = source.new_page(width=612, height=792)
+                page.insert_text((72, 72), f"Source page {idx + 1}")
+            source.set_toc([[1, "Keep chapter", 2], [1, "Deleted chapter", 3]])
+            source_bytes = source.tobytes()
+        _, _, uploaded = self._upload_pdf(source_bytes, "toc_source.pdf")
+        _, output, _ = self._run_async_export(
+            {
+                "order": [
+                    {"fileId": uploaded["fileId"], "pageIdx": 1, "rotation": 0},
+                    {"fileId": uploaded["fileId"], "pageIdx": 0, "rotation": 0},
+                ],
+                "formMode": "editable",
+                "watermarkText": "INTERNAL",
+                "watermarkPosition": "diagonal",
+                "watermarkOpacity": 0.25,
+                "pageNumberText": "Page {n} of {total}",
+                "pageNumberPosition": "footer",
+                "pageNumberStart": 7,
+                "mergeSourceToc": True,
+            },
+        )
+        with pymupdf.open(stream=output, filetype="pdf") as result:
+            self.assertIn("INTERNAL", result[0].get_text())
+            self.assertIn("Page 7 of 2", result[0].get_text())
+            self.assertIn("Page 8 of 2", result[1].get_text())
+            toc = result.get_toc()
+            self.assertTrue(any(row[1] == "Keep chapter" and row[2] == 1 for row in toc), toc)
+            self.assertFalse(any(row[1] == "Deleted chapter" for row in toc), toc)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1796,6 +1796,10 @@
               <span>Add source bookmarks</span>
             </label>
             <label class="check-row">
+              <input type="checkbox" id="mergeSourceToc">
+              <span>Merge source PDF table of contents</span>
+            </label>
+            <label class="check-row">
               <input type="checkbox" id="compressCheck" checked>
               <span>Compress output</span>
             </label>
@@ -1804,6 +1808,23 @@
               <span>Encrypt (AES-256)</span>
             </label>
           </div>
+
+          <details class="field" style="margin-top:10px;">
+            <summary class="field-label" style="cursor:pointer;">Watermarks &amp; page numbering</summary>
+            <label class="field-label" for="watermarkTextInput" style="margin-top:8px;">Watermark text</label>
+            <input id="watermarkTextInput" type="text" maxlength="300" placeholder="CONFIDENTIAL">
+            <div class="raster-grid" style="margin-top:8px;">
+              <div class="field"><label class="field-label" for="watermarkPosition">Position</label><select id="watermarkPosition"><option value="diagonal">Diagonal</option><option value="header">Header</option><option value="footer">Footer</option></select></div>
+              <div class="field"><label class="field-label" for="watermarkOpacity">Opacity</label><input id="watermarkOpacity" type="number" min="0.05" max="1" step="0.05" value="0.2"></div>
+            </div>
+            <label class="field-label" for="pageNumberTextInput" style="margin-top:8px;">Page numbering</label>
+            <input id="pageNumberTextInput" type="text" maxlength="100" placeholder="Page {n} of {total}">
+            <div class="raster-grid" style="margin-top:8px;">
+              <div class="field"><label class="field-label" for="pageNumberPosition">Position</label><select id="pageNumberPosition"><option value="footer">Footer</option><option value="header">Header</option></select></div>
+              <div class="field"><label class="field-label" for="pageNumberStart">Start number</label><input id="pageNumberStart" type="number" min="1" value="1"></div>
+            </div>
+            <div class="field-hint">Use {n} for the page number and {total} for the total pages.</div>
+          </details>
 
           <div id="pwWrap" class="pw-group hidden">
             <div class="pw-input-wrap">
@@ -2030,6 +2051,13 @@
     const stripMeta = document.getElementById('stripMeta');
     const stripEmbedded = document.getElementById('stripEmbedded');
     const addBookmarks = document.getElementById('addBookmarks');
+    const mergeSourceToc = document.getElementById('mergeSourceToc');
+    const watermarkTextInput = document.getElementById('watermarkTextInput');
+    const watermarkPosition = document.getElementById('watermarkPosition');
+    const watermarkOpacity = document.getElementById('watermarkOpacity');
+    const pageNumberTextInput = document.getElementById('pageNumberTextInput');
+    const pageNumberPosition = document.getElementById('pageNumberPosition');
+    const pageNumberStart = document.getElementById('pageNumberStart');
     const compressCheck = document.getElementById('compressCheck');
     const encryptCheck = document.getElementById('encryptCheck');
     const pwWrap = document.getElementById('pwWrap');
@@ -3818,6 +3846,13 @@
             stripMeta: stripMeta.checked,
             stripEmbedded: stripEmbedded.checked,
             addBookmarks: addBookmarks.checked,
+            mergeSourceToc: mergeSourceToc.checked,
+            watermarkText: watermarkTextInput.value,
+            watermarkPosition: watermarkPosition.value,
+            watermarkOpacity: Number(watermarkOpacity.value),
+            pageNumberText: pageNumberTextInput.value,
+            pageNumberPosition: pageNumberPosition.value,
+            pageNumberStart: Number(pageNumberStart.value),
             compress: compressCheck.checked,
             password: encryptCheck.checked ? passwordInput.value : '',
             outputFilename: outName,

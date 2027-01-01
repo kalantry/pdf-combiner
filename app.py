@@ -953,6 +953,31 @@ def validate_export_request(payload: dict) -> dict:
     if jpeg_quality < 1 or jpeg_quality > 100:
         raise ApiError(400, "invalid_quality", "jpegQuality must be between 1 and 100.")
 
+    watermark_text = payload.get("watermarkText", "")
+    if not isinstance(watermark_text, str) or len(watermark_text) > 300:
+        raise ApiError(400, "invalid_watermark", "Watermark text must be at most 300 characters.")
+    watermark_position = payload.get("watermarkPosition", "diagonal")
+    if watermark_position not in ("diagonal", "header", "footer"):
+        raise ApiError(400, "invalid_watermark", "Invalid watermark position.")
+    try:
+        watermark_opacity = float(payload.get("watermarkOpacity", 0.2))
+    except (TypeError, ValueError) as exc:
+        raise ApiError(400, "invalid_watermark", "Watermark opacity must be between 0.05 and 1.") from exc
+    if not math.isfinite(watermark_opacity) or not 0.05 <= watermark_opacity <= 1:
+        raise ApiError(400, "invalid_watermark", "Watermark opacity must be between 0.05 and 1.")
+    page_number_text = payload.get("pageNumberText", "")
+    if not isinstance(page_number_text, str) or len(page_number_text) > 100:
+        raise ApiError(400, "invalid_page_number", "Page numbering format must be at most 100 characters.")
+    page_number_position = payload.get("pageNumberPosition", "footer")
+    if page_number_position not in ("header", "footer"):
+        raise ApiError(400, "invalid_page_number", "Invalid page numbering position.")
+    try:
+        page_number_start = int(payload.get("pageNumberStart", 1))
+    except (TypeError, ValueError) as exc:
+        raise ApiError(400, "invalid_page_number", "Page number start must be a positive integer.") from exc
+    if page_number_start < 1:
+        raise ApiError(400, "invalid_page_number", "Page number start must be a positive integer.")
+
     raw_overrides = payload.get("rasterOverrides", "")
     if not isinstance(raw_overrides, str):
         raise ApiError(400, "invalid_raster_overrides", "Selective raster settings must be text.")
@@ -1064,6 +1089,13 @@ def validate_export_request(payload: dict) -> dict:
         "stripMeta": bool(payload.get("stripMeta", True)),
         "stripEmbedded": bool(payload.get("stripEmbedded", False)),
         "addBookmarks": bool(payload.get("addBookmarks", False)),
+        "mergeSourceToc": bool(payload.get("mergeSourceToc", False)),
+        "watermarkText": watermark_text,
+        "watermarkPosition": watermark_position,
+        "watermarkOpacity": watermark_opacity,
+        "pageNumberText": page_number_text,
+        "pageNumberPosition": page_number_position,
+        "pageNumberStart": page_number_start,
         "compress": bool(payload.get("compress", True)),
         "password": password,
         "filename": filename,
@@ -1128,12 +1160,20 @@ def build_export_pdf(
     strip_meta: bool = opts["stripMeta"]
     strip_embedded: bool = opts["stripEmbedded"]
     add_bookmarks: bool = opts["addBookmarks"]
+    merge_source_toc: bool = opts.get("mergeSourceToc", False)
+    watermark_text: str = opts.get("watermarkText", "")
+    watermark_position: str = opts.get("watermarkPosition", "diagonal")
+    watermark_opacity: float = opts.get("watermarkOpacity", 0.2)
+    page_number_text: str = opts.get("pageNumberText", "")
+    page_number_position: str = opts.get("pageNumberPosition", "footer")
+    page_number_start: int = opts.get("pageNumberStart", 1)
     compress: bool = opts["compress"]
     password: str = opts["password"]
     total_pages = len(order)
 
     warnings = _collect_initial_warnings(order, mode, strip_embedded)
     toc: list[list] = []
+    source_page_map: dict[str, dict[int, list[int]]] = collections.defaultdict(lambda: collections.defaultdict(list))
     prev_file_id: str | None = None
     refreshed_out_pages: list[int] = []
     needs_appearances = False
@@ -1163,6 +1203,10 @@ def build_export_pdf(
                 entry = STORE.get(fid)
                 toc.append([1, _bookmark_title_for_filename(entry["name"]), out_page_num])
                 prev_file_id = fid
+
+        for out_page_num, item in enumerate(order, 1):
+            if not item["isBlank"]:
+                source_page_map[item["fileId"]][item["pageIdx"] + 1].append(out_page_num)
 
         def insert_blank(item: dict) -> None:
             blank_page = out_doc.new_page(width=item["widthPt"], height=item["heightPt"])
@@ -1402,8 +1446,41 @@ def build_export_pdf(
                 "Set NeedAppearances flag so PDF viewers regenerate missing form field appearances."
             )
 
-        if add_bookmarks and toc:
+        if merge_source_toc:
+            merged_toc: list[list] = list(toc) if add_bookmarks else []
+            seen_source_files: set[str] = set()
+            for item in order:
+                if item["isBlank"] or item["fileId"] in seen_source_files:
+                    continue
+                fid = item["fileId"]
+                seen_source_files.add(fid)
+                src_toc = get_src_doc(fid).get_toc()
+                if not src_toc:
+                    continue
+                entry = STORE.get(fid)
+                merged_toc.append([1, _bookmark_title_for_filename(entry["name"]), source_page_map[fid].get(1, [1])[0]])
+                for level, title, source_page, *rest in src_toc:
+                    mapped_pages = source_page_map[fid].get(source_page, [])
+                    for mapped_page in mapped_pages:
+                        merged_toc.append([min(int(level) + 1, 10), str(title), mapped_page, *rest])
+            if merged_toc:
+                out_doc.set_toc(merged_toc)
+        elif add_bookmarks and toc:
             out_doc.set_toc(toc)
+
+        for out_idx, page in enumerate(out_doc):
+            rect = page.rect
+            if watermark_text:
+                if watermark_position == "diagonal":
+                    point = pymupdf.Point(rect.width * 0.12, rect.height * 0.72)
+                    page.insert_text(point, watermark_text, fontsize=max(18, rect.width * 0.045), morph=(point, pymupdf.Matrix(1).prerotate(25)), color=(0.35, 0.35, 0.35), overlay=True, fill_opacity=watermark_opacity)
+                else:
+                    y = 24 if watermark_position == "header" else rect.height - 18
+                    page.insert_text((36, y), watermark_text, fontsize=11, color=(0.35, 0.35, 0.35), overlay=True, fill_opacity=watermark_opacity)
+            if page_number_text:
+                number = page_number_text.replace("{n}", str(page_number_start + out_idx)).replace("{total}", str(total_pages))
+                y = 24 if page_number_position == "header" else rect.height - 18
+                page.insert_text((rect.width / 2 - 45, y), number, fontsize=10, color=(0.2, 0.2, 0.2), overlay=True)
 
         if strip_embedded:
             emb_names = list(out_doc.embfile_names())
