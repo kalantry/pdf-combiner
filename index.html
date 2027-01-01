@@ -1426,6 +1426,18 @@
       margin-top: 8px;
     }
 
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
     .shortcut-row {
       display: flex;
       align-items: center;
@@ -1665,6 +1677,7 @@
       <!-- Responsive Page Grid -->
       <div class="grid hidden" id="pageGrid" aria-label="Staged PDF pages"></div>
     </main>
+    <div id="pageAnnouncements" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
     <!-- Mobile drawer backdrop -->
     <div id="inspectorBackdrop" class="inspector-backdrop hidden"></div>
@@ -1926,9 +1939,12 @@
       <div class="shortcuts-list">
         <div class="shortcut-row"><span>Undo</span><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> <kbd>Z</kbd></span></div>
         <div class="shortcut-row"><span>Redo</span><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></span></div>
+        <div class="shortcut-row"><span>Redo (Windows)</span><span><kbd>Ctrl</kbd> <kbd>Y</kbd></span></div>
         <div class="shortcut-row"><span>Navigate preview</span><span><kbd>←</kbd> <kbd>→</kbd></span></div>
         <div class="shortcut-row"><span>Rotate page in preview</span><span><kbd>R</kbd></span></div>
         <div class="shortcut-row"><span>Delete selected pages</span><span><kbd>Del</kbd> / <kbd>Backspace</kbd></span></div>
+        <div class="shortcut-row"><span>Select page range / toggle page (Select mode)</span><span><kbd>Shift</kbd> + click / <kbd>Ctrl</kbd> or <kbd>⌘</kbd> + click</span></div>
+        <div class="shortcut-row"><span>Open page preview</span><span><kbd>Enter</kbd> / <kbd>Space</kbd> on card</span></div>
         <div class="shortcut-row"><span>Close modal / exit select</span><span><kbd>Esc</kbd></span></div>
         <div class="shortcut-row"><span>Show shortcuts</span><span><kbd>?</kbd></span></div>
       </div>
@@ -1974,6 +1990,7 @@
     const dragOverlay = document.getElementById('dragOverlay');
     const fileInput = document.getElementById('fileInput');
     const pageGrid = document.getElementById('pageGrid');
+    const pageAnnouncements = document.getElementById('pageAnnouncements');
 
     const statusCounts = document.getElementById('statusCounts');
     const selectContextBar = document.getElementById('selectContextBar');
@@ -2906,6 +2923,18 @@
         lastClickedIdx = null;
       }
       syncSelectionDOM();
+      announcePageAction(enabled ? 'Select mode enabled.' : 'Select mode disabled.');
+    }
+
+    function announcePageAction(message) {
+      pageAnnouncements.textContent = '';
+      requestAnimationFrame(() => { pageAnnouncements.textContent = message; });
+    }
+
+    function focusLogicalPage(index) {
+      const cards = pageGrid.querySelectorAll('.card');
+      if (cards.length) cards[Math.max(0, Math.min(index, cards.length - 1))].focus();
+      else addPdfsBtn.focus();
     }
 
     function syncSelectionDOM() {
@@ -3105,6 +3134,7 @@
           }
           renderSources();
           updateRotationBadge(badges, p.rotation);
+          announcePageAction(`Page ${idx + 1} rotated to ${p.rotation} degrees.`);
         });
 
         const zoomBtn = document.createElement('button');
@@ -3150,6 +3180,8 @@
           pages.splice(idx, 1);
           lastClickedIdx = null;
           renderAll();
+          announcePageAction(`Page ${idx + 1} deleted.`);
+          focusLogicalPage(Math.min(idx, pages.length - 1));
           showToast('Removed 1 page', { actionLabel: 'Undo', onAction: performUndo });
         });
 
@@ -3262,6 +3294,7 @@
             }
             lastClickedIdx = idx;
             syncSelectionDOM();
+            announcePageAction(`${pages.filter(page => page.selected).length} pages selected.`);
           } else if (!p.isBlank && !isBusy) {
             openPreview(idx);
           }
@@ -3373,6 +3406,8 @@
 
           lastClickedIdx = null;
           renderAll();
+          announcePageAction(`Page moved to position ${pages.findIndex(page => page.uid === draggedPage.uid) + 1} of ${pages.length}.`);
+          focusLogicalPage(pages.findIndex(page => page.uid === draggedPage.uid));
         });
 
         card.append(check, pill, thumbWrap, footer);
@@ -3918,11 +3953,13 @@
     selectAllBtn.addEventListener('click', () => {
       pages.forEach(p => { p.selected = true; });
       syncSelectionDOM();
+      announcePageAction(`${pages.length} pages selected.`);
     });
     deselectAllBtn.addEventListener('click', () => {
       pages.forEach(p => { p.selected = false; });
       lastClickedIdx = null;
       syncSelectionDOM();
+      announcePageAction('All pages deselected.');
     });
     rotateSelectedBtn.addEventListener('click', () => {
       if (isBusy || !pages.some(p => p.selected)) return;
@@ -3931,6 +3968,7 @@
         if (p.selected && !p.isBlank) p.rotation = (p.rotation + 90) % 360;
       });
       renderAll();
+      announcePageAction('Selected pages rotated 90 degrees clockwise.');
     });
     duplicateSelectedBtn.addEventListener('click', () => {
       if (isBusy || !pages.some(p => p.selected)) return;
@@ -3952,6 +3990,8 @@
       pages = pages.filter(p => !p.selected);
       lastClickedIdx = null;
       renderAll();
+      announcePageAction(`${count} page${count === 1 ? '' : 's'} deleted.`);
+      focusLogicalPage(Math.min(pages.length ? pages.length - 1 : 0, pages.length));
       showToast(`Removed ${count} page${count === 1 ? '' : 's'}`, { actionLabel: 'Undo', onAction: performUndo });
     });
 
@@ -3960,6 +4000,8 @@
       pushUndo();
       pages.reverse();
       renderAll();
+      announcePageAction('Page order reversed.');
+      focusLogicalPage(0);
       showToast('Reversed page order', { actionLabel: 'Undo', onAction: performUndo });
     });
 
@@ -3973,6 +4015,8 @@
         return (a.pageIdx || 0) - (b.pageIdx || 0);
       });
       renderAll();
+      announcePageAction('Pages sorted by source filename.');
+      focusLogicalPage(0);
       showToast('Sorted pages A–Z', { actionLabel: 'Undo', onAction: performUndo });
     });
 
@@ -4019,6 +4063,8 @@
       postExportLine.textContent = '';
       setSelectMode(false);
       renderAll();
+      announcePageAction('Workspace cleared. Add files button focused.');
+      addPdfsBtn.focus();
 
       const timerId = setTimeout(() => { finalizeDeferredClear(); }, DEFERRED_DELETE_MS);
       deferredClear = { timerId, fileIds };
@@ -4108,11 +4154,14 @@
       pushUndo();
       pages.splice(currentPreviewIdx, 1);
       renderAll();
+      announcePageAction('Page deleted.');
       showToast('Removed 1 page', { actionLabel: 'Undo', onAction: performUndo });
       if (pages.length === 0) {
         closePreview();
+        addPdfsBtn.focus();
       } else {
         const nextIdx = Math.min(currentPreviewIdx, pages.length - 1);
+        focusLogicalPage(nextIdx);
         if (!pages[nextIdx].isBlank) openPreview(nextIdx);
         else {
           const adj = findAdjacentNonBlank(nextIdx, 1);
