@@ -1,6 +1,6 @@
 # pdf-combiner
 
-A local web GUI for combining, rearranging, and encrypting PDFs without uploading them anywhere. It runs a lightweight Python HTTP server on `127.0.0.1:8765` (with automatic port fallback), serves a standalone `index.html` frontend, and uses PyMuPDF to process everything on your machine.
+A local web GUI for combining, rearranging, and encrypting PDFs without uploading them anywhere. It runs a lightweight Python HTTP server on `127.0.0.1:8765` (with automatic port fallback), serves a local HTML/CSS/JavaScript frontend, and uses PyMuPDF to process everything on your machine.
 
 ![pdf-combiner web interface](assets/screenshot.png)
 
