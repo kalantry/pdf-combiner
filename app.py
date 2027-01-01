@@ -47,6 +47,7 @@ DEFAULT_PREVIEW_MAX_DIM = 1600
 MIN_IMAGE_DIM = 64
 MAX_IMAGE_DIM = 2000
 THUMB_CACHE_MAX_ENTRIES = 200
+THUMB_CACHE_MAX_BYTES = 64 * 1024 * 1024
 DEFAULT_BLANK_WIDTH_PT = 612.0           # US Letter width (8.5 in)
 DEFAULT_BLANK_HEIGHT_PT = 792.0          # US Letter height (11 in)
 MIN_PAGE_DIM_PT = 36.0                   # 0.5 in
@@ -254,9 +255,11 @@ class FileStore:
 class ThumbCache:
     """Thread-safe bounded LRU cache for rendered page thumbnails."""
 
-    def __init__(self, max_entries: int):
+    def __init__(self, max_entries: int, max_bytes: int):
         self._lock = threading.Lock()
         self._max_entries = max_entries
+        self._max_bytes = max_bytes
+        self._total_bytes = 0
         self._entries: collections.OrderedDict[tuple[str, int, int, int, str], bytes] = (
             collections.OrderedDict()
         )
@@ -270,21 +273,29 @@ class ThumbCache:
 
     def put(self, key: tuple[str, int, int, int, str], data: bytes) -> None:
         with self._lock:
+            if len(data) > self._max_bytes:
+                return
             if key in self._entries:
+                self._total_bytes -= len(self._entries[key])
                 self._entries.move_to_end(key)
             self._entries[key] = data
-            while len(self._entries) > self._max_entries:
-                self._entries.popitem(last=False)
+            self._total_bytes += len(data)
+            while len(self._entries) > self._max_entries or self._total_bytes > self._max_bytes:
+                _, removed = self._entries.popitem(last=False)
+                self._total_bytes -= len(removed)
 
     def delete_file(self, file_id: str) -> None:
         with self._lock:
             to_delete = [key for key in self._entries if key[0] == file_id]
             for key in to_delete:
-                self._entries.pop(key, None)
+                removed = self._entries.pop(key, None)
+                if removed is not None:
+                    self._total_bytes -= len(removed)
 
     def clear(self) -> None:
         with self._lock:
             self._entries.clear()
+            self._total_bytes = 0
 
 
 @dataclass
@@ -483,7 +494,7 @@ class ExportJobStore:
 
 
 STORE = FileStore(MAX_SESSION_BYTES, MAX_PENDING_FILES, PENDING_TTL_SECONDS)
-THUMB_CACHE = ThumbCache(THUMB_CACHE_MAX_ENTRIES)
+THUMB_CACHE = ThumbCache(THUMB_CACHE_MAX_ENTRIES, THUMB_CACHE_MAX_BYTES)
 EXPORT_JOBS = ExportJobStore(MAX_EXPORT_JOBS, EXPORT_JOB_TTL_SECONDS)
 EXPORT_JOBS.cleanup_stale_files()
 atexit.register(EXPORT_JOBS.clear)
@@ -1697,8 +1708,8 @@ def _run_export_job(job_id: str, opts: dict, cancel_event: threading.Event) -> N
 def build_csp(nonce: str) -> str:
     return (
         f"default-src 'self'; "
-        f"script-src 'nonce-{nonce}'; "
-        f"style-src 'nonce-{nonce}'; "
+        f"script-src 'nonce-{nonce}' 'self'; "
+        f"style-src 'self'; "
         f"img-src 'self' data: blob:; "
         f"connect-src 'self'; "
         f"base-uri 'none'; "
@@ -1825,6 +1836,14 @@ class Handler(BaseHTTPRequestHandler):
 
             if path == "/favicon.ico":
                 self._send_bytes(204, b"", "image/x-icon")
+                return
+            static_assets = {
+                "/app.js": (BASE_DIR / "app.js", "text/javascript; charset=utf-8"),
+                "/styles.css": (BASE_DIR / "styles.css", "text/css; charset=utf-8"),
+            }
+            if path in static_assets:
+                asset_path, content_type = static_assets[path]
+                self._send_bytes(200, asset_path.read_bytes(), content_type)
                 return
             if path == "/export/status":
                 self._check_csrf()
