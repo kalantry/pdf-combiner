@@ -49,7 +49,7 @@ echo Installing dependencies from requirements.txt...
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r "requirements.txt"
 if errorlevel 1 (
     echo.
-    echo Failed to install dependencies. Check your internet connection and try again.
+    echo Failed to install dependencies from requirements.txt. Check the error above, your internet or proxy settings, and the package index, then retry.
     pause
     exit /b 1
 )
@@ -65,7 +65,7 @@ if errorlevel 1 (
 ".venv\Scripts\python.exe" "app.py" %*
 if errorlevel 1 (
     echo.
-    echo pdf-combiner exited with an error.
+    echo pdf-combiner exited with an error. If the message above reports a port conflict, retry with: run.bat --port 9000
     pause
     exit /b 1
 )

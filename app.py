@@ -1919,9 +1919,17 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Error: Missing {INDEX_PATH}. Run app.py from the repository folder.", file=sys.stderr)
         sys.exit(1)
 
-    server = bind_server(DEFAULT_HOST, args.port)
+    try:
+        server = bind_server(DEFAULT_HOST, args.port)
+    except OSError as exc:
+        print(f"Error: Could not bind a localhost port (preferred port {args.port}): {exc}", file=sys.stderr)
+        if args.port != 0:
+            print("Choose another preferred port with --port <number> and try again.", file=sys.stderr)
+        sys.exit(1)
     port = server.server_address[1]
     url = f"http://{DEFAULT_HOST}:{port}"
+    if args.port != 0 and port != args.port:
+        print(f"Preferred port {args.port} was unavailable; using {url} instead.")
     print(f"Running locally at {url} (Press Ctrl+C to stop)")
 
     timer: threading.Timer | None = None

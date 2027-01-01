@@ -27,8 +27,17 @@ fi
 
 if ! .venv/bin/python -c "import hashlib, pathlib, pymupdf; h = hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest(); s = pathlib.Path('.venv/.req_stamp'); raise SystemExit(0 if s.is_file() and s.read_text(encoding='utf-8').strip() == h else 1)" >/dev/null 2>&1; then
   echo "Installing dependencies from requirements.txt..."
-  .venv/bin/python -m pip install --disable-pip-version-check -r requirements.txt
-  .venv/bin/python -c "import hashlib, pathlib; pathlib.Path('.venv/.req_stamp').write_text(hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest(), encoding='utf-8')"
+  if ! .venv/bin/python -m pip install --disable-pip-version-check -r requirements.txt; then
+    echo "Failed to install dependencies from requirements.txt. Check the error above, your internet or proxy settings, and the package index, then retry." >&2
+    exit 1
+  fi
+  if ! .venv/bin/python -c "import hashlib, pathlib; pathlib.Path('.venv/.req_stamp').write_text(hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest(), encoding='utf-8')"; then
+    echo "Dependencies installed, but failed to write .venv/.req_stamp. Check write permissions and retry." >&2
+    exit 1
+  fi
 fi
 
-exec .venv/bin/python app.py "$@"
+if ! .venv/bin/python app.py "$@"; then
+  echo "pdf-combiner exited with an error. If the message above reports a port conflict, retry with: bash run.sh --port 9000" >&2
+  exit 1
+fi
