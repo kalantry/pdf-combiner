@@ -1712,6 +1712,21 @@
         <!-- Export Settings -->
         <section class="inspector-section" aria-labelledby="exportHeading">
           <h2 class="section-title" id="exportHeading">Export Settings</h2>
+          <div class="field">
+            <label class="field-label" for="presetSelect">Export Presets</label>
+            <div class="raster-grid">
+              <select id="presetSelect" aria-label="Saved export presets"><option value="">Choose preset…</option></select>
+              <button id="applyPresetBtn" type="button" class="btn-secondary btn-sm">Apply</button>
+            </div>
+            <div class="raster-grid" style="margin-top:6px;">
+              <input id="presetNameInput" type="text" maxlength="60" placeholder="Preset name" aria-label="Preset name">
+              <button id="savePresetBtn" type="button" class="btn-ghost btn-sm">Save / overwrite</button>
+            </div>
+            <div class="raster-grid" style="margin-top:6px;">
+              <button id="renamePresetBtn" type="button" class="btn-ghost btn-sm">Rename selected</button>
+              <button id="deletePresetBtn" type="button" class="btn-danger-ghost btn-sm">Delete selected</button>
+            </div>
+          </div>
 
           <div class="field">
             <label class="field-label" for="fileNameInput">
@@ -2052,6 +2067,12 @@
     const stripEmbedded = document.getElementById('stripEmbedded');
     const addBookmarks = document.getElementById('addBookmarks');
     const mergeSourceToc = document.getElementById('mergeSourceToc');
+    const presetSelect = document.getElementById('presetSelect');
+    const presetNameInput = document.getElementById('presetNameInput');
+    const applyPresetBtn = document.getElementById('applyPresetBtn');
+    const savePresetBtn = document.getElementById('savePresetBtn');
+    const renamePresetBtn = document.getElementById('renamePresetBtn');
+    const deletePresetBtn = document.getElementById('deletePresetBtn');
     const watermarkTextInput = document.getElementById('watermarkTextInput');
     const watermarkPosition = document.getElementById('watermarkPosition');
     const watermarkOpacity = document.getElementById('watermarkOpacity');
@@ -2732,6 +2753,99 @@
       rasterOverridesError.textContent = overrideResult.error;
       rasterOverridesError.classList.toggle('hidden', !overrideResult.error || mode !== 'raster');
     }
+
+    const EXPORT_PRESETS_KEY = 'pdf-combiner-export-presets-v1';
+    const presetControls = {
+      mode: formMode, fieldScope, dpi: dpiSelect, rasterFormat, rasterOverrides: rasterOverridesInput,
+      grayscale: grayscaleCheck, stripMeta, stripEmbedded, addBookmarks, mergeSourceToc,
+      compress: compressCheck, encrypt: encryptCheck, watermarkText: watermarkTextInput,
+      watermarkPosition, watermarkOpacity, pageNumberText: pageNumberTextInput,
+      pageNumberPosition, pageNumberStart,
+    };
+
+    function readExportPresets() {
+      try {
+        const value = JSON.parse(localStorage.getItem(EXPORT_PRESETS_KEY) || '{}');
+        return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+      } catch (_) { return {}; }
+    }
+
+    function refreshPresetSelect(selectedName = '') {
+      const presets = readExportPresets();
+      presetSelect.replaceChildren(new Option('Choose preset…', ''));
+      Object.keys(presets).sort((a, b) => a.localeCompare(b)).forEach(name => presetSelect.add(new Option(name, name)));
+      presetSelect.value = Object.hasOwn(presets, selectedName) ? selectedName : '';
+      const hasPreset = Boolean(presetSelect.value);
+      applyPresetBtn.disabled = !hasPreset;
+      renamePresetBtn.disabled = !hasPreset;
+      deletePresetBtn.disabled = !hasPreset;
+    }
+
+    function captureExportPreset() {
+      const result = {};
+      Object.entries(presetControls).forEach(([key, el]) => {
+        result[key] = el.type === 'checkbox' ? el.checked : el.value;
+      });
+      return result;
+    }
+
+    function applyExportPreset(name) {
+      const presets = readExportPresets();
+      const preset = presets[name];
+      if (!preset || typeof preset !== 'object') return;
+      Object.entries(presetControls).forEach(([key, el]) => {
+        if (!Object.hasOwn(preset, key)) return;
+        if (el.type === 'checkbox') el.checked = Boolean(preset[key]);
+        else if (key === 'mode' && ['editable', 'bake', 'raster'].includes(preset[key])) el.value = preset[key];
+        else if (typeof preset[key] === 'string' || typeof preset[key] === 'number') el.value = String(preset[key]);
+      });
+      if (preset.password) passwordInput.value = String(preset.password);
+      syncModeControls();
+      updatePasswordByteCounter();
+      encryptCheck.dispatchEvent(new Event('change'));
+      announcePageAction(`Export preset ${name} applied.`);
+    }
+
+    function savePresetStore(presets) {
+      try {
+        localStorage.setItem(EXPORT_PRESETS_KEY, JSON.stringify(presets));
+        return true;
+      } catch (_) {
+        announcePageAction('Could not save export preset. Browser storage may be unavailable or full.');
+        return false;
+      }
+    }
+
+    savePresetBtn.addEventListener('click', () => {
+      const name = presetNameInput.value.trim();
+      if (!name) { announcePageAction('Enter a name for this export preset.'); presetNameInput.focus(); return; }
+      const presets = readExportPresets();
+      presets[name] = captureExportPreset();
+      if (savePresetStore(presets)) { refreshPresetSelect(name); announcePageAction(`Export preset ${name} saved.`); }
+    });
+    applyPresetBtn.addEventListener('click', () => applyExportPreset(presetSelect.value));
+    presetSelect.addEventListener('change', () => {
+      const preset = readExportPresets()[presetSelect.value];
+      presetNameInput.value = presetSelect.value && preset ? presetSelect.value : '';
+    });
+    renamePresetBtn.addEventListener('click', () => {
+      const oldName = presetSelect.value;
+      const newName = presetNameInput.value.trim();
+      if (!oldName || !newName) { announcePageAction('Choose a preset and enter its new name.'); return; }
+      const presets = readExportPresets();
+      if (oldName !== newName && Object.hasOwn(presets, newName)) { announcePageAction('A preset with that name already exists.'); return; }
+      presets[newName] = presets[oldName];
+      if (newName !== oldName) delete presets[oldName];
+      if (savePresetStore(presets)) { presetNameInput.value = newName; refreshPresetSelect(newName); announcePageAction(`Export preset renamed to ${newName}.`); }
+    });
+    deletePresetBtn.addEventListener('click', () => {
+      const name = presetSelect.value;
+      if (!name) return;
+      const presets = readExportPresets();
+      delete presets[name];
+      if (savePresetStore(presets)) { presetNameInput.value = ''; refreshPresetSelect(); announcePageAction(`Export preset ${name} deleted.`); }
+    });
+    refreshPresetSelect();
 
     function validateRasterOverrides(raw, maxPage) {
       if (!raw.trim()) return { error: '' };
