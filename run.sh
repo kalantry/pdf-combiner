@@ -20,6 +20,11 @@ if [ ! -x ".venv/bin/python" ]; then
   fi
 fi
 
+if ! .venv/bin/python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)" >/dev/null 2>&1; then
+  echo "Error: Existing .venv uses Python older than 3.9. Delete .venv and run this script again." >&2
+  exit 1
+fi
+
 if ! .venv/bin/python -c "import hashlib, pathlib, pymupdf; h = hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest(); s = pathlib.Path('.venv/.req_stamp'); raise SystemExit(0 if s.is_file() and s.read_text(encoding='utf-8').strip() == h else 1)" >/dev/null 2>&1; then
   echo "Installing dependencies from requirements.txt..."
   .venv/bin/python -m pip install --disable-pip-version-check -r requirements.txt

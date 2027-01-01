@@ -1,0 +1,4 @@
+# Keep Windows batch scripts with CRLF and shell scripts with LF across all OSes
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh text eol=lf
