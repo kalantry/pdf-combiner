@@ -726,6 +726,37 @@ def strip_doc_js(doc: pymupdf.Document) -> bool:
     return stripped
 
 
+def strip_page_actions_and_attachments(doc: pymupdf.Document) -> int:
+    """Remove page, annotation, widget, and link actions plus file-attachment annotations."""
+    removed = 0
+    for page in doc:
+        for annot in list(page.annots() or ()):
+            if annot.type[0] == pymupdf.PDF_ANNOT_FILE_ATTACHMENT:
+                page.delete_annot(annot)
+                removed += 1
+                continue
+            xref = annot.xref
+            for key in ("A", "AA"):
+                kind, value = doc.xref_get_key(xref, key)
+                if kind != "null":
+                    doc.xref_set_key(xref, key, "null")
+                    removed += 1
+        links = page.get_links()
+        for link in links:
+            xref = link.get("xref")
+            if xref:
+                for key in ("A", "AA"):
+                    kind, _ = doc.xref_get_key(xref, key)
+                    if kind != "null":
+                        doc.xref_set_key(xref, key, "null")
+                        removed += 1
+        kind, _ = doc.xref_get_key(page.xref, "AA")
+        if kind != "null":
+            doc.xref_set_key(page.xref, "AA", "null")
+            removed += 1
+    return removed
+
+
 def doc_has_metadata(doc: pymupdf.Document) -> bool:
     meta = doc.metadata or {}
     # PyMuPDF always synthesizes 'format' and 'encryption' even when Info dict is empty.
@@ -1447,7 +1478,9 @@ def build_export_pdf(
             )
 
         if merge_source_toc:
-            merged_toc: list[list] = list(toc) if add_bookmarks else []
+            merged_toc: list[list] = []
+            if add_bookmarks:
+                merged_toc.extend(toc)
             seen_source_files: set[str] = set()
             for item in order:
                 if item["isBlank"] or item["fileId"] in seen_source_files:
@@ -1458,11 +1491,19 @@ def build_export_pdf(
                 if not src_toc:
                     continue
                 entry = STORE.get(fid)
-                merged_toc.append([1, _bookmark_title_for_filename(entry["name"]), source_page_map[fid].get(1, [1])[0]])
+                mapped_source_pages = source_page_map[fid]
+                if not mapped_source_pages:
+                    continue
+                merged_toc.append([1, _bookmark_title_for_filename(entry["name"]), min(p for positions in mapped_source_pages.values() for p in positions)])
+                source_entries: list[list] = []
                 for level, title, source_page, *rest in src_toc:
                     mapped_pages = source_page_map[fid].get(source_page, [])
                     for mapped_page in mapped_pages:
-                        merged_toc.append([min(int(level) + 1, 10), str(title), mapped_page, *rest])
+                        source_entries.append([int(level) + 1, str(title), mapped_page, *rest])
+                base_level = min((row[0] for row in source_entries), default=2)
+                for row in source_entries:
+                    row[0] = min(10, max(2, row[0] - base_level + 2))
+                merged_toc.extend(source_entries)
             if merged_toc:
                 out_doc.set_toc(merged_toc)
         elif add_bookmarks and toc:
@@ -1471,28 +1512,33 @@ def build_export_pdf(
         for out_idx, page in enumerate(out_doc):
             rect = page.rect
             if watermark_text:
+                unrotated_rect = page.rect * page.derotation_matrix
                 if watermark_position == "diagonal":
-                    point = pymupdf.Point(rect.width * 0.12, rect.height * 0.72)
-                    page.insert_text(point, watermark_text, fontsize=max(18, rect.width * 0.045), morph=(point, pymupdf.Matrix(1).prerotate(25)), color=(0.35, 0.35, 0.35), overlay=True, fill_opacity=watermark_opacity)
+                    point = pymupdf.Point(unrotated_rect.width * 0.12, unrotated_rect.height * 0.72) * page.rotation_matrix
+                    page.insert_text(point, watermark_text, fontsize=max(18, unrotated_rect.width * 0.045), morph=(point, pymupdf.Matrix(1).prerotate(25)), color=(0.35, 0.35, 0.35), overlay=True, fill_opacity=watermark_opacity)
                 else:
-                    y = 24 if watermark_position == "header" else rect.height - 18
-                    page.insert_text((36, y), watermark_text, fontsize=11, color=(0.35, 0.35, 0.35), overlay=True, fill_opacity=watermark_opacity)
+                    point = pymupdf.Point(36, 24 if watermark_position == "header" else unrotated_rect.height - 18) * page.rotation_matrix
+                    page.insert_text(point, watermark_text, fontsize=11, color=(0.35, 0.35, 0.35), overlay=True, fill_opacity=watermark_opacity)
             if page_number_text:
                 number = page_number_text.replace("{n}", str(page_number_start + out_idx)).replace("{total}", str(total_pages))
-                y = 24 if page_number_position == "header" else rect.height - 18
-                page.insert_text((rect.width / 2 - 45, y), number, fontsize=10, color=(0.2, 0.2, 0.2), overlay=True)
+                unrotated_rect = page.rect * page.derotation_matrix
+                point = pymupdf.Point(unrotated_rect.width / 2 - 45, 24 if page_number_position == "header" else unrotated_rect.height - 18) * page.rotation_matrix
+                page.insert_text(point, number, fontsize=10, color=(0.2, 0.2, 0.2), overlay=True)
 
         if strip_embedded:
             emb_names = list(out_doc.embfile_names())
             for emb_name in emb_names:
                 out_doc.embfile_del(emb_name)
             stripped_js = strip_doc_js(out_doc)
-            if emb_names or stripped_js:
+            stripped_actions = strip_page_actions_and_attachments(out_doc)
+            if emb_names or stripped_js or stripped_actions:
                 parts: list[str] = []
                 if emb_names:
                     parts.append(f"{len(emb_names)} embedded file(s)")
                 if stripped_js:
                     parts.append("document-level JavaScript")
+                if stripped_actions:
+                    parts.append(f"{stripped_actions} page or annotation action(s)/attachment(s)")
                 warnings.append(f"Stripped {' and '.join(parts)} from output.")
 
         if strip_meta:
