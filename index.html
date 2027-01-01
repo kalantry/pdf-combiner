@@ -498,11 +498,11 @@
     }
 
     .empty-dropzone {
-      width: min(520px, 100%);
+      width: min(560px, 100%);
       border: 1.5px dashed var(--border-strong);
       border-radius: var(--radius-lg);
       background: var(--panel);
-      padding: 52px 32px;
+      padding: 36px 32px;
       text-align: center;
       cursor: pointer;
       transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
@@ -543,6 +543,50 @@
       color: var(--muted);
       margin: 0;
       font-family: var(--font-mono);
+    }
+
+    .empty-steps {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px 16px;
+      margin: 24px 0 16px;
+      padding: 0;
+      list-style: none;
+      text-align: left;
+    }
+
+    .empty-steps li {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--text);
+      font-size: 12px;
+    }
+
+    .empty-steps li::before {
+      content: counter(list-item);
+      width: 20px;
+      height: 20px;
+      flex: 0 0 20px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      color: var(--accent);
+      background: var(--accent-soft);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .empty-help {
+      margin: 0;
+      color: var(--muted);
+      font-size: 11.5px;
+      line-height: 1.5;
+      text-align: left;
+    }
+
+    @media (max-width: 560px) {
+      .empty-steps { grid-template-columns: 1fr; }
     }
 
     /* === Page Grid === */
@@ -1608,6 +1652,13 @@
           </div>
           <p class="empty-title">Drop PDFs here or click to browse</p>
           <p class="empty-caption">Runs locally at 127.0.0.1</p>
+          <ol class="empty-steps" aria-label="Workflow">
+            <li>Add PDFs</li>
+            <li>Arrange pages</li>
+            <li>Choose an export mode</li>
+            <li>Review privacy settings and export</li>
+          </ol>
+          <p class="empty-help">Password-protected PDFs can be unlocked in the app. Editable keeps fields active, Vector Flatten preserves searchable text, and Raster makes static images.</p>
         </div>
       </div>
 
