@@ -451,7 +451,7 @@ class TestPDFEngine(LiveServerTestCase):
             )
             self.assertEqual(st_wrong, 403, f"Wrong CSRF not rejected on {method} {path}")
 
-        # Dynamic CSP nonce matching inline <script> and <style>
+        # Dynamic CSP nonce for the local external script; styles are served locally.
         st1, hdrs1, html1_bytes = self._request("GET", "/", include_csrf=False)
         st2, hdrs2, html2_bytes = self._request("GET", "/", include_csrf=False)
         self.assertEqual(st1, 200)
@@ -460,19 +460,16 @@ class TestPDFEngine(LiveServerTestCase):
         csp1 = hdrs1.get("Content-Security-Policy", "")
         csp2 = hdrs2.get("Content-Security-Policy", "")
         m1_script = re.search(r"script-src 'nonce-([^']+)'", csp1)
-        m1_style = re.search(r"style-src 'nonce-([^']+)'", csp1)
         m2_script = re.search(r"script-src 'nonce-([^']+)'", csp2)
         self.assertIsNotNone(m1_script, f"Missing script nonce in CSP: {csp1}")
-        self.assertIsNotNone(m1_style, f"Missing style nonce in CSP: {csp1}")
         self.assertIsNotNone(m2_script, f"Missing script nonce in CSP: {csp2}")
         nonce1 = m1_script.group(1)
         nonce2 = m2_script.group(1)
-        self.assertEqual(nonce1, m1_style.group(1))
         self.assertNotEqual(nonce1, nonce2)
 
         html1 = html1_bytes.decode("utf-8")
-        self.assertIn(f'<script nonce="{nonce1}">', html1)
-        self.assertIn(f'<style nonce="{nonce1}">', html1)
+        self.assertIn(f'<script src="/app.js" nonce="{nonce1}"></script>', html1)
+        self.assertIn('<link rel="stylesheet" href="/styles.css">', html1)
         self.assertNotIn("__CSP_NONCE__", html1)
         self.assertNotIn("__CSRF_TOKEN__", html1)
 
