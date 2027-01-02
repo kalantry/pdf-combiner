@@ -48,7 +48,7 @@ Most online PDF mergers require uploading files to a third-party server, which i
 
 ### Windows (PowerShell)
 
-The launcher supports Python 3.9 or newer. Python 3.13 is the recommended version for a fresh Windows setup. If you don't have Git or Python installed yet, install both via `winget` (restart PowerShell afterward so `PATH` updates):
+The launcher supports Python 3.9 or newer. Python 3.13 is the recommended version for a fresh Windows setup. If you don't have Git or Python installed yet, install both via `winget`. If Python isn't visible to the current PowerShell session yet, `run.bat` also checks Python's registered install location:
 
 ```powershell
 winget install -e --id Git.Git

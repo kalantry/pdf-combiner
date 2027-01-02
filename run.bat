@@ -18,9 +18,23 @@ if not errorlevel 1 (
     goto create_venv
 )
 
+rem winget can install Python into a location that is not on this already-open
+rem shell's inherited PATH. Look up the install directory registered by Python.
+for %%V in (3.13 3.12 3.11 3.10 3.9) do (
+    for %%R in (HKCU HKLM) do (
+        for /f "tokens=2,*" %%A in ('reg query "%%R\Software\Python\PythonCore\%%V\InstallPath" /ve 2^>nul ^| findstr /i "REG_SZ"') do (
+            if exist "%%Bpython.exe" (
+                set "PY_CMD="%%Bpython.exe""
+                goto create_venv
+            )
+        )
+    )
+)
+
 echo.
-echo Python 3.9+ was not found on PATH.
-echo Install Python 3.9+ from https://www.python.org/downloads/ ^(not the Microsoft Store stub^) and retry.
+echo Python 3.9+ was not found.
+echo Install Python 3.9+ from https://www.python.org/downloads/ and retry.
+echo If you just installed Python, close and reopen this terminal first.
 pause
 exit /b 1
 
