@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="csrf-token" content="__CSRF_TOKEN__">
   <title>pdf-combiner</title>
+  <script nonce="__CSP_NONCE__">try { if (localStorage.getItem('pdf-combiner-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch {}</script>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -88,8 +89,8 @@
         </svg>
       </button>
 
-      <button id="themeToggleBtn" type="button" class="theme-btn" title="Cycle theme: System / Light / Dark" aria-label="Theme: System">
-        System
+      <button id="themeToggleBtn" type="button" class="theme-btn" title="Switch color theme" aria-label="Switch to light theme">
+        Dark
       </button>
 
       <button id="inspectorToggleBtn" type="button" class="btn-ghost btn-icon mobile-inspector-btn" title="Toggle inspector" aria-label="Toggle inspector" aria-expanded="false">
@@ -124,7 +125,7 @@
             </svg>
           </div>
           <p class="empty-title">Drop PDFs here or click to browse</p>
-          <p class="empty-caption">Runs locally at 127.0.0.1</p>
+          <p class="empty-caption">Your PDFs stay on this device.</p>
           <ol class="empty-steps" aria-label="Workflow">
             <li>Add PDFs</li>
             <li>Arrange pages</li>
@@ -171,36 +172,19 @@
         <div class="inspector-divider"></div>
 
         <!-- Export Settings -->
-        <section class="inspector-section" aria-labelledby="exportHeading">
+        <section class="inspector-section export-section" aria-labelledby="exportHeading">
           <h2 class="section-title" id="exportHeading">Export Settings</h2>
-          <details class="field" style="margin-bottom:10px;">
-            <summary class="field-label" style="cursor:pointer;">Export Presets</summary>
-            <div class="field-hint">Stored in this browser only.</div>
+
+          <details class="advanced-disclosure preset-disclosure">
+            <summary>Export presets</summary>
+            <p class="field-hint">Stored in this browser only.</p>
             <div class="raster-grid"><select id="presetSelect" aria-label="Saved export presets"><option value="">Choose preset…</option></select><button id="applyPresetBtn" type="button" class="btn-secondary btn-sm">Apply</button></div>
-            <div class="raster-grid" style="margin-top:6px;"><input id="presetNameInput" type="text" maxlength="60" placeholder="Preset name" aria-label="Preset name"><button id="savePresetBtn" type="button" class="btn-ghost btn-sm">Save / overwrite</button></div>
-            <div class="raster-grid" style="margin-top:6px;"><button id="renamePresetBtn" type="button" class="btn-ghost btn-sm">Rename selected</button><button id="deletePresetBtn" type="button" class="btn-danger-ghost btn-sm">Delete selected</button></div>
+            <div class="raster-grid"><input id="presetNameInput" type="text" maxlength="60" placeholder="Preset name" aria-label="Preset name"><button id="savePresetBtn" type="button" class="btn-ghost btn-sm">Save / overwrite</button></div>
+            <div class="raster-grid"><button id="renamePresetBtn" type="button" class="btn-ghost btn-sm">Rename selected</button><button id="deletePresetBtn" type="button" class="btn-danger-ghost btn-sm">Delete selected</button></div>
           </details>
-          <div class="field">
-            <label class="field-label" for="presetSelect">Export Presets</label>
-            <div class="raster-grid">
-              <select id="presetSelect" aria-label="Saved export presets"><option value="">Choose preset…</option></select>
-              <button id="applyPresetBtn" type="button" class="btn-secondary btn-sm">Apply</button>
-            </div>
-            <div class="raster-grid" style="margin-top:6px;">
-              <input id="presetNameInput" type="text" maxlength="60" placeholder="Preset name" aria-label="Preset name">
-              <button id="savePresetBtn" type="button" class="btn-ghost btn-sm">Save / overwrite</button>
-            </div>
-            <div class="raster-grid" style="margin-top:6px;">
-              <button id="renamePresetBtn" type="button" class="btn-ghost btn-sm">Rename selected</button>
-              <button id="deletePresetBtn" type="button" class="btn-danger-ghost btn-sm">Delete selected</button>
-            </div>
-          </div>
 
           <div class="field">
-            <label class="field-label" for="fileNameInput">
-              <span>Output filename</span>
-              <span class="field-hint">Auto-adds .pdf</span>
-            </label>
+            <label class="field-label" for="fileNameInput"><span>Output filename</span><span class="field-hint">Auto-adds .pdf</span></label>
             <input type="text" id="fileNameInput" value="combined.pdf" placeholder="combined.pdf" autocomplete="off">
           </div>
 
@@ -211,116 +195,53 @@
               <button type="button" data-mode="bake" role="radio" aria-checked="false">Vector Flatten</button>
               <button type="button" data-mode="raster" role="radio" aria-checked="false">Raster</button>
             </div>
-            <!-- Hidden native select kept synced for simplicity -->
-            <select id="formMode" class="hidden" aria-hidden="true" tabindex="-1">
-              <option value="editable" selected>Editable</option>
-              <option value="bake">Vector Flatten</option>
-              <option value="raster">Raster</option>
-            </select>
+            <select id="formMode" class="hidden" aria-hidden="true" tabindex="-1"><option value="editable" selected>Editable</option><option value="bake">Vector Flatten</option><option value="raster">Raster</option></select>
             <div id="modeHelper" class="field-hint">Keeps form fields and comments editable with searchable text.</div>
           </div>
 
-          <!-- Editable-only -->
           <div class="field" id="fieldScopeWrap">
             <label class="field-label" for="fieldScope">Field isolation</label>
-            <select id="fieldScope">
-              <option value="page" selected>Per page (safest for duplicates)</option>
-              <option value="file">Per file (keeps linked fields)</option>
-            </select>
+            <select id="fieldScope"><option value="page" selected>Per page (safest for duplicates)</option><option value="file">Per file (keeps linked fields)</option></select>
           </div>
 
-          <!-- Raster-only -->
-          <div id="rasterOptionsWrap" class="hidden">
-            <div class="raster-grid">
-              <div class="field">
-                <label class="field-label" for="dpiSelect">DPI</label>
-                <select id="dpiSelect">
-                  <option value="150">150 DPI</option>
-                  <option value="300" selected>300 DPI</option>
-                  <option value="600">600 DPI</option>
-                  <option value="1200">1200 DPI</option>
-                </select>
+          <details class="advanced-disclosure">
+            <summary>Raster quality &amp; page settings</summary>
+            <div id="rasterOptionsWrap" class="hidden">
+              <div class="raster-grid">
+                <div class="field"><label class="field-label" for="dpiSelect">DPI</label><select id="dpiSelect"><option value="150">150 DPI</option><option value="300" selected>300 DPI</option><option value="600">600 DPI</option><option value="1200">1200 DPI</option></select></div>
+                <div class="field"><label class="field-label" for="rasterFormat">Format</label><select id="rasterFormat"><option value="jpeg" selected>JPEG</option><option value="png">PNG</option></select></div>
               </div>
-              <div class="field">
-                <label class="field-label" for="rasterFormat">Format</label>
-                <select id="rasterFormat">
-                  <option value="jpeg" selected>JPEG</option>
-                  <option value="png">PNG</option>
-                </select>
-              </div>
+              <div class="field"><label class="field-label" for="rasterOverridesInput">Selective page raster settings</label><input type="text" id="rasterOverridesInput" placeholder="1-3:600/90; 8:300/80" aria-describedby="rasterOverridesHint rasterOverridesError" autocomplete="off"><div id="rasterOverridesHint" class="field-hint">Output page range:DPI/JPEG quality. Unlisted pages use the settings above.</div><div id="rasterOverridesError" class="field-hint warn hidden" role="alert"></div></div>
+              <label class="check-row"><input type="checkbox" id="grayscaleCheck"><span>Grayscale output</span></label>
+              <div id="dpiWarn" class="field-hint warn hidden">600+ DPI uses significant RAM and creates very large files. 1200 DPI may exceed pixel limits on Letter/Legal pages.</div>
+              <div id="rasterEstimate" class="field-hint hidden"></div>
             </div>
-            <div class="field" style="margin-top:8px;">
-              <label class="field-label" for="rasterOverridesInput">Selective Page Raster Settings</label>
-              <input type="text" id="rasterOverridesInput" placeholder="1-3:600/90; 8:300/80" aria-describedby="rasterOverridesHint rasterOverridesError" autocomplete="off">
-              <div id="rasterOverridesHint" class="field-hint">Output page range:DPI/JPEG quality. Unlisted pages use the settings above.</div>
-              <div id="rasterOverridesError" class="field-hint warn hidden" role="alert"></div>
-            </div>
-            <label class="check-row" style="margin-top:8px;">
-              <input type="checkbox" id="grayscaleCheck">
-              <span>Grayscale output</span>
-            </label>
-            <div id="dpiWarn" class="field-hint warn hidden" style="margin-top:8px;">
-              600+ DPI uses significant RAM and creates very large files. 1200 DPI may exceed pixel limits on Letter/Legal pages.
-            </div>
-            <div id="rasterEstimate" class="field-hint hidden" style="margin-top:6px;"></div>
-          </div>
-
-          <div class="check-list" style="margin-top:4px;">
-            <label class="check-row">
-              <input type="checkbox" id="stripMeta" checked>
-              <span title="Removes document Info and XMP metadata from the exported PDF.">Strip metadata (Info + XMP)</span>
-            </label>
-            <label class="check-row">
-              <input type="checkbox" id="stripEmbedded">
-              <span title="Removes embedded files and document-level JavaScript. Metadata is controlled by the checkbox above. XFA forms may lose interactive behavior when exported.">Strip embedded files &amp; document JS</span>
-            </label>
-            <label class="check-row">
-              <input type="checkbox" id="addBookmarks">
-              <span>Add source bookmarks</span>
-            </label>
-            <label class="check-row">
-              <input type="checkbox" id="mergeSourceToc">
-              <span>Merge source PDF table of contents</span>
-            </label>
-            <label class="check-row">
-              <input type="checkbox" id="compressCheck" checked>
-              <span>Compress output</span>
-            </label>
-            <label class="check-row">
-              <input type="checkbox" id="encryptCheck">
-              <span>Encrypt (AES-256)</span>
-            </label>
-          </div>
-
-          <details class="field" style="margin-top:10px;">
-            <summary class="field-label" style="cursor:pointer;">Watermarks &amp; page numbering</summary>
-            <label class="field-label" for="watermarkTextInput" style="margin-top:8px;">Watermark text</label>
-            <input id="watermarkTextInput" type="text" maxlength="300" placeholder="CONFIDENTIAL">
-            <div class="raster-grid" style="margin-top:8px;">
-              <div class="field"><label class="field-label" for="watermarkPosition">Position</label><select id="watermarkPosition"><option value="diagonal">Diagonal</option><option value="header">Header</option><option value="footer">Footer</option></select></div>
-              <div class="field"><label class="field-label" for="watermarkOpacity">Opacity</label><input id="watermarkOpacity" type="number" min="0.05" max="1" step="0.05" value="0.2"></div>
-            </div>
-            <label class="field-label" for="pageNumberTextInput" style="margin-top:8px;">Page numbering</label>
-            <input id="pageNumberTextInput" type="text" maxlength="100" placeholder="Page {n} of {total}">
-            <div class="raster-grid" style="margin-top:8px;">
-              <div class="field"><label class="field-label" for="pageNumberPosition">Position</label><select id="pageNumberPosition"><option value="footer">Footer</option><option value="header">Header</option></select></div>
-              <div class="field"><label class="field-label" for="pageNumberStart">Start number</label><input id="pageNumberStart" type="number" min="1" value="1"></div>
-            </div>
-            <div class="field-hint">Use {n} for the page number and {total} for the total pages.</div>
           </details>
 
-          <div id="pwWrap" class="pw-group hidden">
-            <div class="pw-input-wrap">
-              <input type="password" id="passwordInput" placeholder="Password" disabled autocomplete="new-password">
-              <button id="togglePwBtn" type="button" class="btn-ghost pw-eye-btn" disabled title="Show password" aria-label="Show password">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M1.8 8s2.4-4 6.2-4 6.2 4 6.2 4-2.4 4-6.2 4-6.2-4-6.2-4z"/>
-                  <circle cx="8" cy="8" r="1.8"/>
-                </svg>
-              </button>
+          <details class="advanced-disclosure">
+            <summary>Privacy, compression &amp; encryption</summary>
+            <div class="check-list">
+              <label class="check-row"><input type="checkbox" id="stripMeta" checked><span>Strip metadata (Info + XMP)</span></label>
+              <label class="check-row"><input type="checkbox" id="stripEmbedded"><span>Strip embedded files &amp; document JS</span></label>
+              <label class="check-row"><input type="checkbox" id="addBookmarks"><span>Add source bookmarks</span></label>
+              <label class="check-row"><input type="checkbox" id="mergeSourceToc"><span>Merge source PDF table of contents</span></label>
+              <label class="check-row"><input type="checkbox" id="compressCheck" checked><span>Compress output</span></label>
+              <label class="check-row"><input type="checkbox" id="encryptCheck"><span>Encrypt (AES-256)</span></label>
             </div>
-            <div id="pwByteCounter" class="byte-counter">0 / 127 bytes</div>
-          </div>
+            <div id="pwWrap" class="pw-group hidden">
+              <div class="pw-input-wrap"><input type="password" id="passwordInput" placeholder="Password" disabled autocomplete="new-password"><button id="togglePwBtn" type="button" class="btn-ghost pw-eye-btn" disabled title="Show password" aria-label="Show password"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 8s2.4-4 6.2-4 6.2 4 6.2 4-2.4 4-6.2 4-6.2-4-6.2-4z"/><circle cx="8" cy="8" r="1.8"/></svg></button></div>
+              <div id="pwByteCounter" class="byte-counter">0 / 127 bytes</div>
+            </div>
+          </details>
+
+          <details class="advanced-disclosure">
+            <summary>Watermarks &amp; page numbering</summary>
+            <label class="field-label" for="watermarkTextInput">Watermark text</label><input id="watermarkTextInput" type="text" maxlength="300" placeholder="CONFIDENTIAL">
+            <div class="raster-grid"><div class="field"><label class="field-label" for="watermarkPosition">Position</label><select id="watermarkPosition"><option value="diagonal">Diagonal</option><option value="header">Header</option><option value="footer">Footer</option></select></div><div class="field"><label class="field-label" for="watermarkOpacity">Opacity</label><input id="watermarkOpacity" type="number" min="0.05" max="1" step="0.05" value="0.2"></div></div>
+            <label class="field-label" for="pageNumberTextInput">Page numbering</label><input id="pageNumberTextInput" type="text" maxlength="100" placeholder="Page {n} of {total}">
+            <div class="raster-grid"><div class="field"><label class="field-label" for="pageNumberPosition">Position</label><select id="pageNumberPosition"><option value="footer">Footer</option><option value="header">Header</option></select></div><div class="field"><label class="field-label" for="pageNumberStart">Start number</label><input id="pageNumberStart" type="number" min="1" value="1"></div></div>
+            <div class="field-hint">Use {n} for the page number and {total} for the total pages.</div>
+          </details>
         </section>
       </div>
 

@@ -181,28 +181,27 @@ const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
     let activeExportCancelRequested = false;
 
     // --- Theme ---
-    const THEME_ORDER = ['system', 'light', 'dark'];
     function applyTheme(pref) {
-      const val = THEME_ORDER.includes(pref) ? pref : 'system';
-      if (val === 'system') document.documentElement.removeAttribute('data-theme');
+      const val = pref === 'light' ? 'light' : 'dark';
+      if (val === 'dark') document.documentElement.removeAttribute('data-theme');
       else document.documentElement.setAttribute('data-theme', val);
-      const label = val.charAt(0).toUpperCase() + val.slice(1);
-      themeToggleBtn.textContent = label;
-      themeToggleBtn.setAttribute('aria-label', `Theme: ${label}`);
+      themeToggleBtn.textContent = val === 'dark' ? 'Dark' : 'Light';
+      themeToggleBtn.title = `Switch to ${val === 'dark' ? 'light' : 'dark'} theme`;
+      themeToggleBtn.setAttribute('aria-label', `Switch to ${val === 'dark' ? 'light' : 'dark'} theme`);
       try { localStorage.setItem(THEME_STORAGE_KEY, val); } catch {}
     }
 
     (function initTheme() {
-      let saved = 'system';
-      try { saved = localStorage.getItem(THEME_STORAGE_KEY) || 'system'; } catch {}
+      let saved = 'dark';
+      try { saved = localStorage.getItem(THEME_STORAGE_KEY) || 'dark'; } catch {}
       applyTheme(saved);
     })();
 
     themeToggleBtn.addEventListener('click', () => {
       const cur = (() => {
-        try { return localStorage.getItem(THEME_STORAGE_KEY) || 'system'; } catch { return 'system'; }
+        try { return localStorage.getItem(THEME_STORAGE_KEY) || 'dark'; } catch { return 'dark'; }
       })();
-      applyTheme(THEME_ORDER[(THEME_ORDER.indexOf(cur) + 1) % THEME_ORDER.length]);
+      applyTheme(cur === 'dark' ? 'light' : 'dark');
     });
 
     // --- Utility Helpers ---
