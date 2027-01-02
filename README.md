@@ -89,6 +89,6 @@ This starts the server at `http://127.0.0.1:8765`. Press `Ctrl + C` in the termi
 
 ## License
 
-Copyright © 2026 Krish Kalantry
+Copyright © 2027 Krish Kalantry
 
 Released under the [MIT License](LICENSE).
