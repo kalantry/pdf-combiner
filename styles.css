@@ -8,11 +8,13 @@
   --bg-active: #2A3341;
   --border-subtle: #303744;
   --border-strong: #465163;
+  --control-border: #536176;
   --text-primary: #F1F5F9;
   --text-secondary: #CBD5E1;
   --text-muted: #A8B4C5;
   --text-subtle: #8996A8;
   --accent: #3B82F6;
+  --accent-primary: #2563EB;
   --accent-hover: #2563EB;
   --accent-soft: rgba(59, 130, 246, 0.16);
   --accent-text: #FFFFFF;
@@ -56,11 +58,13 @@
   --bg-active: #E8EEF5;
   --border-subtle: #E2E8F0;
   --border-strong: #CBD5E1;
+  --control-border: #94A3B8;
   --text-primary: #0F172A;
   --text-secondary: #334155;
   --text-muted: #475569;
   --text-subtle: #64748B;
   --accent: #2563EB;
+  --accent-primary: #2563EB;
   --accent-hover: #1D4ED8;
   --accent-soft: rgba(37, 99, 235, 0.10);
   --accent-text: #FFFFFF;
@@ -160,14 +164,14 @@
     }
 
     .btn-primary {
-      background: var(--accent);
+      background: var(--accent-primary);
       color: var(--accent-text);
       font-weight: 600;
-      border-color: var(--accent);
+      border-color: var(--accent-primary);
     }
     .btn-primary:hover:not(:disabled) {
-      background: var(--accent-hover);
-      border-color: var(--accent-hover);
+      background: #1D4ED8;
+      border-color: #1D4ED8;
     }
 
     .btn-secondary {
@@ -232,7 +236,7 @@
       font-size: 12.5px;
       color: var(--text-primary);
       background: var(--bg-canvas);
-      border: 1px solid var(--border-strong);
+      border: 1px solid var(--control-border, var(--border-strong));
       border-radius: var(--radius-sm);
       padding: 6px 9px;
       width: 100%;
@@ -863,6 +867,8 @@
 
     .advanced-disclosure > summary::marker { color: var(--text-muted); }
     .advanced-disclosure > summary:hover { color: var(--text-primary); }
+    .disclosure-status { display: inline-flex; min-width: 17px; height: 17px; margin-left: 5px; padding: 0 5px; align-items: center; justify-content: center; border-radius: 999px; color: transparent; font-size: 10px; font-variant-numeric: tabular-nums; vertical-align: 1px; }
+    .disclosure-status.is-active { background: var(--accent-soft); color: var(--accent); }
     .advanced-disclosure .field-hint { line-height: 1.45; }
     .advanced-disclosure .raster-grid > * { min-width: 0; }
     .export-section > .field { gap: 7px; }

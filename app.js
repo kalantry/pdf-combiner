@@ -49,6 +49,9 @@ const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
     const redoBtn = document.getElementById('redoBtn');
     const shortcutsBtn = document.getElementById('shortcutsBtn');
     const themeToggleBtn = document.getElementById('themeToggleBtn');
+    const rasterStatus = document.getElementById('rasterStatus');
+    const privacyStatus = document.getElementById('privacyStatus');
+    const watermarkStatus = document.getElementById('watermarkStatus');
 
     const sourcesEmpty = document.getElementById('sourcesEmpty');
     const sourcesList = document.getElementById('sourcesList');
@@ -759,6 +762,20 @@ const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
       const overrideResult = validateRasterOverrides(rasterOverridesInput.value, pages.length);
       rasterOverridesError.textContent = overrideResult.error;
       rasterOverridesError.classList.toggle('hidden', !overrideResult.error || mode !== 'raster');
+      updateExportDisclosureStatus();
+    }
+
+    function updateExportDisclosureStatus() {
+      const statusCounts = [
+        [rasterStatus, [formMode.value === 'raster', Number(dpiSelect.value) !== 300, rasterFormat.value !== 'jpeg', grayscaleCheck.checked, Boolean(rasterOverridesInput.value.trim())].filter(Boolean).length],
+        [privacyStatus, [stripEmbedded.checked, addBookmarks.checked, mergeSourceToc.checked, encryptCheck.checked].filter(Boolean).length],
+        [watermarkStatus, [Boolean(watermarkTextInput.value.trim()), Boolean(pageNumberTextInput.value.trim())].filter(Boolean).length],
+      ];
+      for (const [el, count] of statusCounts) {
+        el.textContent = count ? String(count) : '';
+        el.classList.toggle('is-active', count > 0);
+        el.setAttribute('aria-label', count ? `${count} non-default settings enabled` : 'No non-default settings');
+      }
     }
 
     const EXPORT_PRESETS_KEY = 'pdf-combiner-export-presets-v1';
@@ -2082,6 +2099,12 @@ const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
     });
     formMode.addEventListener('change', syncModeControls);
     dpiSelect.addEventListener('change', syncModeControls);
+    rasterFormat.addEventListener('change', updateExportDisclosureStatus);
+    grayscaleCheck.addEventListener('change', updateExportDisclosureStatus);
+    rasterOverridesInput.addEventListener('input', updateExportDisclosureStatus);
+    for (const control of [stripEmbedded, addBookmarks, mergeSourceToc, encryptCheck]) control.addEventListener('change', updateExportDisclosureStatus);
+    watermarkTextInput.addEventListener('input', updateExportDisclosureStatus);
+    pageNumberTextInput.addEventListener('input', updateExportDisclosureStatus);
     syncModeControls();
 
     // Encryption toggle + UTF-8 byte counter
